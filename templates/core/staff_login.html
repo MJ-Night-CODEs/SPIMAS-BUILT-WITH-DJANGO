@@ -1,0 +1,17 @@
+{% extends 'core/base.html' %}{% block title %}Staff sign in · SPIMAS{% endblock %}{% block content %}
+<div class="pane narrow">
+  <h1>Staff sign in</h1>
+  <p class="lead">For district engineers, PAC, Ministry and system administrators. A SPIMAS administrator issues staff accounts.</p>
+  <form method="post" action="{% url 'staff_login' %}" class="form" autocomplete="on" data-submit-once="Signing in…">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {{ form.website }}
+    {% for error in form.non_field_errors %}<p class="notice error" role="alert">{{ error }}</p>{% endfor %}
+    <div class="field"><label for="id_username">Institutional email</label><input id="id_username" name="username" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+    <div class="field"><label for="id_password">Password</label><input id="id_password" name="password" type="password" autocomplete="current-password" required></div>
+    {% if form.show_captcha %}<div class="field"><label for="id_captcha_answer">{{ form.captcha_question }}</label><input id="id_captcha_answer" name="captcha_answer" inputmode="numeric" required></div>{% endif %}
+    <button class="btn wide">Sign in</button>
+  </form>
+  <p class="foot">Are you a citizen? <a href="{% url 'login' %}">Use the citizen sign-in page</a></p>
+</div>
+{% endblock %}

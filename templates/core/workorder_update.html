@@ -1,0 +1,4 @@
+{% extends 'core/base.html' %}{% block title %}Update work order · SPIMAS{% endblock %}{% block content %}
+<div class="pane medium"><h1>Update work order {{ order.pk }}</h1><p class="lead">{{ order.report.category }} in {{ order.report.district }}</p>
+<form method="post" enctype="multipart/form-data" class="form">{% include 'core/_form.html' %}<button class="btn wide">Save progress</button></form></div>
+{% endblock %}

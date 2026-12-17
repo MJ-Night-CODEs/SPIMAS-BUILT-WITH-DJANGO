@@ -1,0 +1,3 @@
+{% extends 'core/base.html' %}{% block title %}Active staff sessions · SPIMAS{% endblock %}{% block content %}
+<section class="pane medium"><h1>Active staff sessions</h1><p class="lead">You can be signed in on two devices at a time.</p><div class="rows foot">{% for session in active_sessions %}<div><span>Signed in {{ session.created_at|date:'j M Y, H:i' }}</span><span class="muted">Last active {{ session.last_seen_at|date:'j M Y, H:i' }}</span></div>{% empty %}<p>No active sessions.</p>{% endfor %}</div><form method="post" class="foot">{% csrf_token %}<button class="btn danger">Sign out everywhere</button></form></section>
+{% endblock %}

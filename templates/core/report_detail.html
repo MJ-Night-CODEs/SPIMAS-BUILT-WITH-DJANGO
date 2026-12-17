@@ -1,0 +1,26 @@
+{% extends 'core/base.html' %}{% block title %}Report #{{ report.pk }} · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><h1>{{ report.category }} in {{ report.district }}</h1><span class="status status-{{ report.status }}">{{ report.get_status_display }}</span></div>
+<div class="split">
+  <article class="pane">
+    <p>{{ report.description }}</p>
+    <dl class="facts">
+      <div><dt>Report</dt><dd>#{{ report.pk }}</dd></div>
+      <div><dt>Severity</dt><dd>{{ report.get_severity_display }}</dd></div>
+      {% if report.sector %}<div><dt>Sector</dt><dd>{{ report.sector.name }}</dd></div>{% endif %}
+      <div><dt>Submitted</dt><dd>{{ report.created_at|date:'j M Y, H:i' }}</dd></div>
+      <div><dt>Reported by</dt><dd>{% if user.role == 'citizen' %}You{% else %}Community member{% endif %}</dd></div>
+      {% if report.google_maps_url %}<div><dt>Location</dt><dd><a href="{{ report.google_maps_url }}" target="_blank" rel="noopener">Open in Google Maps</a></dd></div>{% endif %}
+    </dl>
+    {% if report.photo %}<img class="report-photo" src="{{ report.photo.url }}" alt="Photo of the reported issue">{% endif %}
+    {% if report.rejection_reason %}<p class="notice error foot">Rejected: {{ report.rejection_reason }}</p>{% endif %}
+  </article>
+  <aside class="pane"><h2>Progress</h2><ol class="timeline">{% for item in report.history.all %}<li><b>{{ item.status_label }}</b><p class="muted">{{ item.created_at|date:'j M Y, H:i' }}{% if item.note %}<br>{{ item.note }}{% endif %}</p></li>{% empty %}<li>Submitted, waiting for review.</li>{% endfor %}</ol></aside>
+</div>
+{% if user.role == 'engineer' or user.role == 'admin' or user.role == 'minister' %}<section class="pane foot"><h2>Update this report</h2>
+  {% if decision_form.fields.action.choices %}<form method="post" action="{% url 'report_decision' report.pk %}" class="form">{% csrf_token %}
+    {% include 'core/_field.html' with field=decision_form.action %}
+    {% if report.status == 'under_review' %}<div class="field"><label for="company-select">Company (when assigning)</label><select id="company-select" name="company"><option value="">Choose a company</option>{% for c in approved_companies %}<option value="{{ c.pk }}">{{ c.name }}, {{ c.district }}</option>{% endfor %}</select>{% if not approved_companies %}<p class="help">There are no approved companies yet.</p>{% endif %}</div>{% endif %}
+    {% include 'core/_field.html' with field=decision_form.note %}
+    <div class="actions"><button class="btn">Save update</button></div>
+  </form>{% elif report.status == 'assigned' %}<p class="lead">Waiting for the company to start work. The next step comes from its <a href="{% url 'workorders' %}">work order</a>.</p>{% else %}<p class="lead">This report is closed.</p>{% endif %}</section>{% endif %}
+{% endblock %}

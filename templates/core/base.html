@@ -1,0 +1,37 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#286a48">
+  <meta name="description" content="Report infrastructure problems and track repairs in Rwanda">
+  <link rel="manifest" href="{% url 'manifest' %}">
+  <link rel="icon" href="{% static 'core/icon.svg' %}" type="image/svg+xml">
+  <title>{% block title %}SPIMAS{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'core/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'core/components.css' %}">
+</head>
+<body data-debug="{{ debug|yesno:'true,false' }}">
+  <a class="skip" href="#content">Skip to content</a>
+  {% if demo_mode %}<p class="demo-bar" role="note"><strong>DEVELOPMENT MODE</strong> · No real SMS is sent</p>{% endif %}
+  <div class="frame">
+    {% navigation as nav %}
+    <nav class="rail" aria-label="Main">
+      <a class="brand" href="{% url 'home' %}"><img src="{% static 'core/icon.svg' %}" alt="">SPIMAS</a>
+      {% if user.is_authenticated and user.role == 'citizen' %}<a class="fab" href="{% url 'report_create' %}" aria-label="Report an issue" title="Report an issue">{% icon 'add_location_alt' %}</a>{% endif %}
+      <div class="rail-items many">
+        {% for item in nav %}<a class="nav-item {{ item.css }}" href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}><span class="pill">{% icon item.icon %}</span>{{ item.label }}</a>
+        {% endfor %}
+      </div>
+      {% if user.is_authenticated %}<form class="rail-end" method="post" action="{% if user.role == 'citizen' %}{% url 'logout' %}{% else %}{% url 'staff_logout' %}{% endif %}">{% csrf_token %}<button class="nav-item"><span class="pill">{% icon 'logout' %}</span>Sign out</button></form>{% endif %}
+    </nav>
+    <main id="content">
+      {% for message in messages %}<p class="notice {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  <div id="snackbar" class="snackbar" role="status" aria-live="polite"></div>
+  <script defer src="{% static 'core/app.js' %}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

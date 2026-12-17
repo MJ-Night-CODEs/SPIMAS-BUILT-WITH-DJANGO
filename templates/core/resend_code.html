@@ -1,0 +1,7 @@
+{% extends 'core/base.html' %}{% block title %}Resend verification code · SPIMAS{% endblock %}{% block content %}
+<div class="pane narrow">
+  <h1>Resend verification code</h1>
+  <p class="lead">Enter your phone number. If it belongs to an unverified citizen account, we’ll send a new code.</p>
+  <form method="post" class="form">{% include 'core/_form.html' %}<button class="btn wide">Resend code</button></form>
+</div>
+{% endblock %}

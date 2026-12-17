@@ -1,0 +1,13 @@
+{% extends 'core/base.html' %}{% block title %}Audit log · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><div><h1>Audit log</h1><p class="lead">A permanent record of sign-ins and changes. Entries cannot be edited or deleted.</p></div></div>
+<form class="filters four" method="get">
+  <div class="field"><label for="q">Search</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="Action, person or IP address"></div>
+  <div class="field"><label for="from">From</label><input id="from" name="from" type="date" value="{{ start|date:'Y-m-d' }}"></div>
+  <div class="field"><label for="to">To</label><input id="to" name="to" type="date" value="{{ end|date:'Y-m-d' }}"></div>
+  <button class="btn tonal">Filter</button>
+</form>
+<div class="pane">{% if page.object_list %}<table class="table"><thead><tr><th>Action</th><th>Person</th><th>Item</th><th>Details</th><th>IP address</th><th>Time</th></tr></thead><tbody>
+  {% for log in page %}<tr><td>{{ log.action|audit_label }}</td><td data-label="Person">{{ log.actor.full_name|default:"Not signed in" }}</td><td data-label="Item">{% if log.entity_id %}{{ log.entity_type|audit_label }} {{ log.entity_id }}{% else %}None{% endif %}</td><td data-label="Details"{% if not log.old_value and not log.new_value %} class="empty"{% endif %}><span>{% for key, value in log.old_value.items %}{{ key|audit_label }} was {{ value }}. {% endfor %}{% for key, value in log.new_value.items %}{{ key|audit_label }}: {{ value }}. {% endfor %}</span></td><td data-label="IP address">{{ log.ip_address|default:"" }}</td><td data-label="Time">{{ log.created_at|date:'j M Y, H:i' }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p>No entries match these filters.</p>{% endif %}</div>
+{% include 'core/admin/_pages.html' %}
+{% endblock %}

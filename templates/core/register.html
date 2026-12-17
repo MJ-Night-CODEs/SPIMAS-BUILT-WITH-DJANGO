@@ -1,0 +1,8 @@
+{% extends 'core/base.html' %}{% block title %}Register · SPIMAS{% endblock %}{% block content %}
+<div class="pane medium">
+  <h1>Create a citizen account</h1>
+  <p class="lead">Your personal information is only used to manage your reports.</p>
+  <form method="post" class="form" data-submit-once="Creating your account…">{% include 'core/_form.html' %}<button class="btn wide">Create account</button></form>
+  <p class="foot">Already registered? <a href="{% url 'login' %}">Sign in</a></p>
+</div>
+{% endblock %}

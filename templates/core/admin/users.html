@@ -1,0 +1,13 @@
+{% extends 'core/base.html' %}{% block title %}Users · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><h1>Users</h1><a class="btn" href="{% url 'staff_account_create' %}">{% icon 'person_add' %}Add staff</a></div>
+<form class="filters four" method="get">
+  <div class="field"><label for="q">Search</label><input id="q" name="q" type="search" value="{{ q }}" placeholder="Name, email or phone"></div>
+  <div class="field"><label for="role">Role</label><select id="role" name="role"><option value="">All</option>{% for value,label in roles %}<option value="{{ value }}"{% if value == role %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="status">Status</label><select id="status" name="status"><option value="">All</option>{% for value,label in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <button class="btn tonal">Filter</button>
+</form>
+<div class="pane">{% if page.object_list %}<table class="table"><thead><tr><th>Name</th><th>Role</th><th>Contact</th><th>District</th><th>Status</th></tr></thead><tbody>
+  {% for person in page %}<tr><td><a href="{% url 'admin_user' person.pk %}">{{ person.full_name }}</a></td><td data-label="Role">{{ person.get_role_display }}</td><td data-label="Contact">{{ person.email|default:person.phone_number|default:"None" }}</td><td data-label="District">{{ person.district|default:"None" }}</td><td data-label="Status">{% include 'core/admin/_user_status.html' %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p>No users match these filters.</p>{% endif %}</div>
+{% include 'core/admin/_pages.html' %}
+{% endblock %}

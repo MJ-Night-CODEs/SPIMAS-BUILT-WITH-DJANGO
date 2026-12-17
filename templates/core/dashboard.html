@@ -1,0 +1,32 @@
+{% extends 'core/base.html' %}{% block title %}Dashboard · SPIMAS{% endblock %}{% block content %}
+<div class="page-head">
+  <div><h1>Welcome, {{ user.full_name }}</h1><p class="lead">{{ user.get_role_display }}{% if user.district %} in {{ user.district.name }} district{% endif %}</p></div>
+  {% if user.role == 'citizen' %}<a href="{% url 'report_create' %}" class="btn only-wide">{% icon 'add_location_alt' %}Report an issue</a>{% endif %}
+</div>
+<div class="stats">
+  <div class="stat"><b>{{ total }}</b>Reports</div>
+  {% if pending != None %}<div class="stat"><b>{{ pending }}</b>Pending</div>{% endif %}
+  <div class="stat accent"><b>{{ resolved }}</b>Resolved</div>
+  {% if critical != None %}<div class="stat{% if critical %} alert{% endif %}"><b>{{ critical }}</b>Critical and unresolved</div>{% endif %}
+</div>
+<div class="split">
+  <section class="pane">
+    <div class="pane-head"><h2>Recent reports</h2><a href="{% url 'reports' %}">View all</a></div>
+    {% if reports %}<div class="list">{% for report in reports %}<a href="{% url 'report_detail' report.pk %}"><span><b>{{ report.category }}</b><span class="muted">{{ report.district }}, {{ report.created_at|date:'j M Y' }}</span></span><span class="status status-{{ report.status }}">{{ report.get_status_display }}</span></a>{% endfor %}</div>
+    {% else %}<p class="lead">No reports yet.{% if user.role == 'citizen' %} When you report an issue, you can follow its progress here.{% endif %}</p>{% endif %}
+  </section>
+  <aside class="stack">
+    {% if user.role == 'engineer' or user.role == 'company' or user.role == 'pac' or user.role == 'minister' %}
+    <section class="pane"><h2>Shortcuts</h2><div class="list">
+      {% if user.role == 'engineer' %}<a href="{% url 'reports' %}">Review incoming reports</a>{% endif %}
+      <a href="{% url 'workorders' %}">Work orders</a>
+      {% if user.role != 'company' %}<a href="{% url 'staff_sessions' %}">Active sessions</a>{% endif %}
+    </div></section>
+    {% else %}
+    <section class="pane"><h2>What happens next</h2><p class="lead">A district engineer reviews each report, assigns a company and verifies the repair before closing it.</p></section>
+    {% endif %}
+    {% if orders %}<section class="pane"><h2>Your work orders</h2><div class="list">{% for order in orders %}<a href="{% url 'workorder_update' order.pk %}"><b>Order {{ order.pk }}: {{ order.report.category }}</b><span class="muted">{{ order.get_status_display }}</span></a>{% endfor %}</div></section>{% endif %}
+    {% if districts %}<section class="pane"><h2>Reports by district</h2><div class="rows">{% for row in districts %}<div><span>{{ row.district__name }}</span><b>{{ row.total }}</b></div>{% endfor %}</div></section>{% endif %}
+  </aside>
+</div>
+{% endblock %}

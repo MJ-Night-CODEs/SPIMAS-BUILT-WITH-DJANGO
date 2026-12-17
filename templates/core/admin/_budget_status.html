@@ -1,0 +1,1 @@
+<span class="status {% if budget.status == 'approved' %}status-resolved{% elif budget.status == 'revision' %}status-rejected{% else %}status-under_review{% endif %}">{{ budget.get_status_display }}</span>

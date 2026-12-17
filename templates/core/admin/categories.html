@@ -1,0 +1,7 @@
+{% extends 'core/base.html' %}{% block title %}Report categories · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><div><h1>Report categories</h1><p class="lead">Citizens choose one of these when they report an issue.</p></div></div>
+<div class="split">
+  <section class="pane"><div class="rows">{% for category in categories %}<div class="middle"><span class="with-icon">{% icon category.name|category_icon %}<span>{{ category.name }}<span class="muted block">{{ category.reports }} report{{ category.reports|pluralize }}</span></span></span>{% if not category.reports and not category.budgets %}<form method="post">{% csrf_token %}<input type="hidden" name="category" value="{{ category.pk }}"><button class="btn outlined" name="action" value="delete">Remove<span class="sr-only"> {{ category.name }}</span></button></form>{% endif %}</div>{% endfor %}</div></section>
+  <section class="pane"><h2>Add a category</h2><form method="post" class="form"><input type="hidden" name="action" value="add">{% include 'core/_form.html' %}<button class="btn wide">Add category</button></form></section>
+</div>
+{% endblock %}

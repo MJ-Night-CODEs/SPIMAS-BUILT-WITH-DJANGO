@@ -1,0 +1,1 @@
+{% for bar in bars %}<div class="bar"><span>{{ bar.label }}</span><progress value="{{ bar.total }}" max="{{ bar.max }}" aria-label="{{ bar.label }}: {{ bar.total }}"></progress><b>{{ bar.total }}</b></div>{% empty %}<p class="lead">No reports yet.</p>{% endfor %}

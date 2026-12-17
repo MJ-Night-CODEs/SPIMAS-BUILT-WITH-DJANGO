@@ -1,0 +1,46 @@
+{% extends 'core/base.html' %}{% block title %}Admin overview · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><h1>Admin overview</h1><div class="actions"><a class="btn tonal" href="{% url 'admin_reports_export' %}">{% icon 'download' %}Export reports</a><a class="btn" href="{% url 'staff_account_create' %}">{% icon 'person_add' %}Add staff</a></div></div>
+<div class="stats">
+  <div class="stat"><b>{{ total }}</b>Reports</div>
+  <div class="stat"><b>{{ open }}</b>Open</div>
+  <div class="stat{% if critical %} alert{% endif %}"><b>{{ critical }}</b>Critical and open</div>
+  <div class="stat accent"><b>{{ resolved }}</b>Resolved ({{ resolved_percent }}%)</div>
+</div>
+<div class="split">
+  <div class="stack">
+    <section class="pane"><h2>Needs your attention</h2>
+      {% if tasks or critical_reports %}<div class="list">
+        {% for task in tasks %}<a href="{{ task.url }}"><span><b>{{ task.label }}</b><span class="muted">{{ task.state|capfirst }}</span></span><span class="count">{{ task.count }}</span></a>{% endfor %}
+        {% for report in critical_reports %}<a href="{% url 'report_detail' report.pk %}"><span><b>Critical: {{ report.category }} in {{ report.district }}</b><span class="muted">Open for {{ report.created_at|timesince }}</span></span><span class="status status-{{ report.status }}">{{ report.get_status_display }}</span></a>{% endfor %}
+      </div>{% else %}<p class="lead">Nothing is waiting for you.</p>{% endif %}
+    </section>
+    <section class="pane"><h2>Reports received per month</h2>
+      <div class="columns" role="img" aria-label="Reports per month: {% for m in months %}{{ m.month|date:'F' }} {{ m.total }}{% if not forloop.last %}, {% endif %}{% endfor %}">{% for m in months %}<div class="column"><b>{{ m.total }}</b><svg width="32" height="120"><rect x="0" y="{{ m.y }}" width="32" height="{{ m.height }}" rx="4"></rect></svg><span class="muted">{{ m.month|date:'M' }}</span></div>{% endfor %}</div>
+    </section>
+    <section class="pane"><h2>Reports by status</h2><div>{% include 'core/admin/_bars.html' with bars=status_bars %}</div></section>
+    <div class="pair">
+      <section class="pane"><h2>By district</h2><div>{% include 'core/admin/_bars.html' with bars=district_bars %}</div></section>
+      <section class="pane"><h2>By category</h2><div>{% include 'core/admin/_bars.html' with bars=category_bars %}</div></section>
+    </div>
+  </div>
+  <aside class="stack">
+    <section class="pane"><h2>Manage</h2><div class="list tools">
+      <a href="{% url 'admin_users' %}">{% icon 'group' %}Users and staff</a>
+      <a href="{% url 'admin_companies' %}">{% icon 'domain' %}Companies</a>
+      <a href="{% url 'admin_budgets' %}">{% icon 'payments' %}Budgets</a>
+      <a href="{% url 'admin_categories' %}">{% icon 'category' %}Report categories</a>
+      <a href="{% url 'admin_audit' %}">{% icon 'history' %}Audit log</a>
+      <a href="{% url 'staff_sessions' %}">{% icon 'devices' %}My sessions</a>
+      <a href="{% url 'staff_password_change' %}">{% icon 'password' %}Change my password</a>
+    </div></section>
+    <section class="pane"><h2>Staff sign-ins, last 24 hours</h2><div class="rows">
+      <div><span>Failed attempts</span><b>{{ security.failed }}</b></div>
+      <div><span>Locked accounts</span><b>{{ security.locked }}</b></div>
+      <div><span>New devices</span><b>{{ security.new_devices }}</b></div>
+      <div><span>Between 22:00 and 06:00</span><b>{{ security.odd_hours }}</b></div>
+      {% for row in security.top_ips %}<div><span class="muted">Failures from {{ row.ip_address }}</span><b>{{ row.total }}</b></div>{% endfor %}
+    </div></section>
+    <section class="pane"><div class="pane-head"><h2>Recent activity</h2><a href="{% url 'admin_audit' %}">View all</a></div><div class="rows">{% include 'core/admin/_activity.html' with logs=activity %}</div></section>
+  </aside>
+</div>
+{% endblock %}

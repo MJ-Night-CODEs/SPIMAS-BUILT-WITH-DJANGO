@@ -1,0 +1,19 @@
+{% extends 'core/base.html' %}{% block title %}Verify phone · SPIMAS{% endblock %}{% block content %}
+<div class="pane narrow">
+  <h1>Verify your phone</h1>
+  {% if demo_mode %}
+  <p class="lead">A six-digit code was generated for {{ phone_number }}. In this demonstration no SMS is sent.</p>
+  <div class="demo-code">
+    <strong>DEVELOPMENT MODE</strong>
+    {% if demo_code %}<span>Your verification code is</span><output data-demo-code>{{ demo_code }}</output>
+    {% elif code_active %}<span>The code is in the server terminal.</span>
+    {% else %}<span>There is no active code. Press Resend code to get one.</span>{% endif %}
+  </div>
+  {% else %}
+  <p class="lead">Enter the six-digit SMS code sent to {{ phone_number }}.</p>
+  {% endif %}
+  {% if code_active %}<p class="otp-countdown" data-expires-in="{{ expires_in }}">This code expires soon.</p>{% endif %}
+  <form method="post" class="form" data-submit-once="Verifying…">{% include 'core/_form.html' %}<button class="btn wide">Verify and continue</button></form>
+  <form method="post" action="{% url 'resend_phone_code' %}" class="foot" data-submit-once="Requesting a new code…">{% csrf_token %}<input type="hidden" name="phone_number" value="{{ phone_number }}"><button class="btn outlined wide" data-resend-in="{{ resend_in }}">Resend code</button></form>
+</div>
+{% endblock %}

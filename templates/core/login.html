@@ -1,0 +1,9 @@
+{% extends 'core/base.html' %}{% block title %}Sign in · SPIMAS{% endblock %}{% block content %}
+<div class="pane narrow">
+  <h1>Sign in</h1>
+  <p class="lead">Use your citizen phone number and password.</p>
+  <form method="post" class="form" data-submit-once="Signing in…">{% include 'core/_form.html' %}<button class="btn wide">Sign in</button></form>
+  {% if phone_unverified %}<form method="post" action="{% url 'resend_phone_code' %}" class="foot">{% csrf_token %}<input type="hidden" name="phone_number" value="{{ resend_phone }}"><button class="btn tonal wide">Resend code</button></form>{% endif %}
+  <p class="foot">New here? <a href="{% url 'register' %}">Create an account</a></p>
+</div>
+{% endblock %}

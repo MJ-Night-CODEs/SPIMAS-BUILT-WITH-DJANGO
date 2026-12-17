@@ -1,0 +1,16 @@
+{% extends 'core/base.html' %}{% block title %}Reports · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><h1>{% if user.role == 'citizen' %}Your reports{% else %}Reports{% endif %}</h1>{% if user.role == 'citizen' %}<a class="btn only-wide" href="{% url 'report_create' %}">{% icon 'add_location_alt' %}Report an issue</a>{% elif user.role == 'admin' %}<a class="btn tonal" href="{% url 'admin_reports_export' %}">{% icon 'download' %}Export</a>{% endif %}</div>
+{% if reports %}
+<div class="filters">
+  <div class="field"><label for="report-search">Search</label><input id="report-search" type="search" placeholder="Category, district or description"></div>
+  <div class="field"><label for="status-filter">Status</label><select id="status-filter"><option value="">All</option>{% for value,label in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <span id="report-count" class="muted"></span>
+</div>
+<div class="pane">
+  <table class="table"><thead><tr><th>Report</th><th>District</th><th>Severity</th><th>Status</th><th>Date</th></tr></thead><tbody>
+  {% for report in reports %}<tr class="report-row" data-status="{{ report.status }}" data-search="{{ report.category|lower }} {{ report.district.name|lower }} {{ report.description|lower }}"><td><a href="{% url 'report_detail' report.pk %}">#{{ report.pk }} {{ report.category }}</a></td><td data-label="District">{{ report.district }}</td><td data-label="Severity">{{ report.get_severity_display }}</td><td data-label="Status"><span class="status status-{{ report.status }}">{{ report.get_status_display }}</span></td><td data-label="Date">{{ report.created_at|date:'j M Y' }}</td></tr>{% endfor %}
+  </tbody></table>
+  <p id="no-filter-results" hidden>No reports match that search.</p>
+</div>
+{% else %}<div class="pane"><p>No reports yet.</p></div>{% endif %}
+{% endblock %}

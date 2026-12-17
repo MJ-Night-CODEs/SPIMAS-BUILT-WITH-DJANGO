@@ -1,0 +1,27 @@
+{% extends 'core/base.html' %}{% block title %}{{ person.full_name }} · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><div><h1>{{ person.full_name }}</h1><p class="lead">{{ person.get_role_display }}</p></div>{% include 'core/admin/_user_status.html' %}</div>
+{% if locked_out %}<form method="post" class="notice warning inline-form">{% csrf_token %}<span>Sign-in is locked after too many wrong attempts. It unlocks by itself after 30 minutes.</span><button class="btn tonal" name="action" value="unlock">Unlock now</button></form>{% endif %}
+<div class="split">
+  <div class="stack">
+    <section class="pane"><h2>Details</h2><dl class="facts">
+      {% if person.email %}<div><dt>Email</dt><dd>{{ person.email }}</dd></div>{% endif %}
+      {% if person.phone_number %}<div><dt>Phone</dt><dd>{{ person.phone_number }}</dd></div>{% endif %}
+      {% if person.district %}<div><dt>District</dt><dd>{{ person.district }}</dd></div>{% endif %}
+      <div><dt>Registered</dt><dd>{{ person.created_at|date:'j M Y' }}</dd></div>
+      <div><dt>Last sign-in</dt><dd>{{ person.last_login|date:'j M Y, H:i'|default:"Never" }}</dd></div>
+      {% if is_staff %}<div><dt>Authenticator</dt><dd>{{ person.mfa_enabled|yesno:"Set up,Not set up" }}</dd></div><div><dt>Active sessions</dt><dd>{{ sessions }}</dd></div>{% endif %}
+    </dl></section>
+    {% if edit_form %}<section class="pane"><h2>Edit account</h2><form method="post" class="form"><input type="hidden" name="action" value="edit">{% include 'core/_form.html' with form=edit_form %}<div class="actions"><button class="btn">Save changes</button></div></form></section>
+    <section class="pane"><h2>Set a temporary password</h2><form method="post" class="form"><input type="hidden" name="action" value="password">{% include 'core/_form.html' with form=password_form %}<div class="actions"><button class="btn tonal">Set password</button></div></form>
+      {% if email_reset_available %}<form method="post" class="foot" action="{% url 'staff_issue_password_reset' person.pk %}">{% csrf_token %}<button class="btn outlined">Email a one-time reset code instead</button></form>{% endif %}</section>{% endif %}
+    {% if reports %}<section class="pane"><h2>Latest reports</h2><div class="list">{% for report in reports %}<a href="{% url 'report_detail' report.pk %}"><span><b>{{ report.category }}</b><span class="muted">{{ report.district }}, {{ report.created_at|date:'j M Y' }}</span></span><span class="status status-{{ report.status }}">{{ report.get_status_display }}</span></a>{% endfor %}</div></section>{% endif %}
+  </div>
+  <aside class="stack">
+    {% if not is_self %}<section class="pane"><h2>Account access</h2><form method="post" class="stack">{% csrf_token %}
+      {% if person.is_active %}<button class="btn danger" name="action" value="deactivate">Deactivate account</button>{% else %}<button class="btn" name="action" value="activate">Activate account</button>{% endif %}
+      {% if is_staff %}<button class="btn tonal" name="action" value="reset_mfa">Reset authenticator</button><button class="btn tonal" name="action" value="end_sessions">End all sessions</button>{% endif %}
+    </form></section>{% else %}<section class="pane"><h2>This is you</h2><div class="list tools"><a href="{% url 'staff_password_change' %}">{% icon 'password' %}Change my password</a><a href="{% url 'staff_sessions' %}">{% icon 'devices' %}My sessions</a></div></section>{% endif %}
+    <section class="pane"><h2>Activity</h2><div class="rows">{% include 'core/admin/_activity.html' with logs=activity %}</div></section>
+  </aside>
+</div>
+{% endblock %}

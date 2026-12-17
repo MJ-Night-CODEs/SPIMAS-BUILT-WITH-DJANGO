@@ -1,0 +1,11 @@
+{% extends 'core/base.html' %}{% load humanize %}{% block title %}Budget · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><div><h1>{{ budget.category }} in {{ budget.district }}</h1><p class="lead">Fiscal year {{ budget.fiscal_year }}</p></div>{% include 'core/admin/_budget_status.html' %}</div>
+<div class="stats money"><div class="stat"><b>{{ budget.allocated_amount|floatformat:0|intcomma }}</b>RWF allocated</div><div class="stat"><b>{{ budget.spent|floatformat:0|intcomma }}</b>RWF spent</div><div class="stat{% if budget.remaining < 0 %} alert{% else %} accent{% endif %}"><b>{{ budget.remaining|floatformat:0|intcomma }}</b>{% if budget.remaining < 0 %}RWF over budget{% else %}RWF remaining{% endif %}</div></div>
+<div class="split">
+  <section class="pane"><h2>Spending</h2><div class="rows">{% for item in expenditures %}<div><span>{% if item.work_order %}Order {{ item.work_order_id }}, {{ item.work_order.company.name }}{% else %}Not linked to a work order{% endif %}<span class="muted block">{{ item.recorded_at|date:'j M Y' }}</span></span><b>{{ item.spent_amount|floatformat:0|intcomma }} RWF</b></div>{% empty %}<p>No spending recorded.</p>{% endfor %}</div></section>
+  <aside class="stack">
+    {% if form %}<section class="pane"><h2>Record spending</h2><form method="post" class="form"><input type="hidden" name="action" value="spend">{% include 'core/_form.html' %}<button class="btn wide">Record spending</button></form></section>{% endif %}
+    <section class="pane"><h2>Approval</h2><p class="lead">{% if budget.status == 'approved' %}Approved by {{ budget.approved_by.full_name }} on {{ budget.released_at|date:'j M Y' }}.{% else %}Spending can be recorded once the budget is approved.{% endif %}</p><form method="post" class="stack foot">{% csrf_token %}{% if budget.status != 'approved' %}<button class="btn" name="action" value="approve">Approve budget</button>{% endif %}{% if budget.status != 'revision' %}<button class="btn outlined" name="action" value="revision">Request revision</button>{% endif %}</form></section>
+  </aside>
+</div>
+{% endblock %}

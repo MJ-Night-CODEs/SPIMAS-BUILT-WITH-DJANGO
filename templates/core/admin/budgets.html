@@ -1,0 +1,10 @@
+{% extends 'core/base.html' %}{% load humanize %}{% block title %}Budgets · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><h1>Budgets</h1></div>
+<div class="stats money"><div class="stat"><b>{{ allocated|floatformat:0|intcomma }}</b>RWF approved</div><div class="stat"><b>{{ spent|floatformat:0|intcomma }}</b>RWF spent</div></div>
+<nav class="tabs" aria-label="Filter budgets"><a href="?"{% if not status %} aria-current="true"{% endif %}>All</a>{% for value,label in statuses %}<a href="?status={{ value }}"{% if status == value %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<div class="split">
+  <section class="pane">{% if page.object_list %}<table class="table"><thead><tr><th>Budget</th><th>Allocated</th><th>Spent</th><th>Status</th></tr></thead><tbody>{% for budget in page %}<tr><td><a href="{% url 'admin_budget' budget.pk %}">{{ budget.category }} in {{ budget.district }}, {{ budget.fiscal_year }}</a></td><td data-label="Allocated">{{ budget.allocated_amount|floatformat:0|intcomma }}</td><td data-label="Spent">{{ budget.spent|floatformat:0|intcomma }}</td><td data-label="Status">{% include 'core/admin/_budget_status.html' %}</td></tr>{% endfor %}</tbody></table>{% else %}<p>No budgets here yet.</p>{% endif %}</section>
+  <section class="pane"><h2>New budget</h2><form method="post" class="form">{% include 'core/_form.html' %}<button class="btn wide">Create budget</button></form></section>
+</div>
+{% include 'core/admin/_pages.html' %}
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends 'core/base.html' %}{% load static %}{% block title %}Report an issue · SPIMAS{% endblock %}{% block content %}
+<style nonce="{{ request.csp_nonce }}"></style>{# Google Maps reuses this nonce for its own styles. #}
+<div class="report-layout">
+  <section class="pane">
+    <h1>Report an issue</h1>
+    <p class="lead">Tell the district team what is damaged and mark the place on the map.</p>
+    <form id="report-form" method="post" enctype="multipart/form-data" class="form" data-offline-draft data-submit-once="Submitting…">
+      {% csrf_token %}{{ form.latitude }}{{ form.longitude }}
+      {% for error in form.non_field_errors %}<p class="notice error" role="alert">{{ error }}</p>{% endfor %}
+      {% if form.latitude.errors or form.longitude.errors %}<p class="notice error" role="alert">That location could not be read. Mark it on the map again.</p>{% endif %}
+      <fieldset>
+        <legend class="group-label">What is damaged?</legend>
+        <div class="chips">{% for radio in form.category %}<label class="chip">{{ radio.tag }}{% icon radio.choice_label|category_icon %}{{ radio.choice_label }}</label>{% endfor %}</div>
+        {{ form.category.errors }}
+      </fieldset>
+      <fieldset>
+        <legend class="group-label">How serious is it?</legend>
+        <div class="segments">{% for radio in form.severity %}<label class="segment">{{ radio.tag }}{{ radio.choice_label }}</label>{% endfor %}</div>
+        {{ form.severity.errors }}
+      </fieldset>
+      {% include 'core/_field.html' with field=form.district %}
+      {% include 'core/_field.html' with field=form.sector %}
+      {% include 'core/_field.html' with field=form.description %}
+      <div>
+        <div class="photo">{% icon 'add_a_photo' %}<span id="photo-label">Add a photo (optional, up to 5 MB)</span>{{ form.photo }}</div>
+        {{ form.photo.errors }}
+      </div>
+      <button class="btn wide">Submit report</button>
+    </form>
+  </section>
+  <section class="map-pane" aria-label="Issue location">
+    <div id="map" class="map" data-load="{{ load_google_maps|yesno:'true,false' }}" data-key="{{ google_maps_api_key }}" data-map-id="{{ google_maps_map_id }}">
+      <div class="map-empty">{% icon 'location_on' %}<p id="map-message">{% if load_google_maps %}Loading Google Maps…{% else %}The map is not available. You can still use your current location.{% endif %}</p></div>
+    </div>
+    <div class="map-bar">
+      <p id="location-status" aria-live="polite">Click the map to mark the exact place.</p>
+      <button type="button" id="use-location" class="btn tonal">{% icon 'my_location' %}Use my location</button>
+    </div>
+  </section>
+</div>
+{% endblock %}{% block scripts %}<script nonce="{{ request.csp_nonce }}" defer src="{% static 'core/report-map.js' %}"></script>{% endblock %}
