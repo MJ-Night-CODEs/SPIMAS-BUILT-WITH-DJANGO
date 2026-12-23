@@ -2,15 +2,11 @@
 <div class="pane narrow">
   <h1>Verify your phone</h1>
   {% if demo_mode %}
-  <p class="lead">A six-digit code was generated for {{ phone_number }}. In this demonstration no SMS is sent.</p>
-  <div class="demo-code">
-    <strong>DEVELOPMENT MODE</strong>
-    {% if demo_code %}<span>Your verification code is</span><output data-demo-code>{{ demo_code }}</output>
-    {% elif code_active %}<span>The code is in the server terminal.</span>
-    {% else %}<span>There is no active code. Press Resend code to get one.</span>{% endif %}
-  </div>
+  <p class="lead">Enter the six-digit code from the SMS to {{ phone_number }}.</p>
+  <p class="notice" role="note">Development mode: no real SMS is sent. {% if code_active %}The message is in the server terminal{% if dev_inbox %}, and administrators can read it in the SMS inbox{% endif %}.{% else %}There is no active code. Press Resend code.{% endif %}</p>
   {% else %}
-  <p class="lead">Enter the six-digit SMS code sent to {{ phone_number }}.</p>
+  <p class="lead">We sent an SMS to {{ phone_number }}. Enter its six-digit code. If the number already has an account, the SMS tells you what to do.</p>
+  <p class="muted">No SMS after a minute? Press Resend code.</p>
   {% endif %}
   {% if code_active %}<p class="otp-countdown" data-expires-in="{{ expires_in }}">This code expires soon.</p>{% endif %}
   <form method="post" class="form" data-submit-once="Verifying…">{% include 'core/_form.html' %}<button class="btn wide">Verify and continue</button></form>

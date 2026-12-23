@@ -1,0 +1,9 @@
+{% extends 'drf_spectacular/swagger_ui.html' %}{# The nonce lets this page's style pass the security policy. #}
+{% block head %}
+<title>SPIMAS API</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if favicon_href %}<link rel="icon" href="{{ favicon_href }}">{% endif %}
+<link rel="stylesheet" href="{{ swagger_ui_css }}">
+<style nonce="{{ request.csp_nonce }}">html { box-sizing: border-box; overflow-y: scroll; } *, *::after, *::before { box-sizing: inherit; } body { margin: 0; background: #fafafa; }</style>
+{% endblock %}

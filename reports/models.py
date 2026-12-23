@@ -9,6 +9,13 @@ class Category(models.Model):
     def __str__(self): return self.name
 
 
+class Tag(models.Model):
+    """A label that describes the effect of a problem, such as "Blocks traffic". Administrators manage the list."""
+    name = models.CharField(max_length=30, unique=True)
+    class Meta: ordering = ["name"]
+    def __str__(self): return self.name
+
+
 class Report(models.Model):
     class Severity(models.TextChoices):
         MINOR = "minor", "Minor"
@@ -21,6 +28,8 @@ class Report(models.Model):
         IN_PROGRESS = "in_progress", "In progress"
         RESOLVED = "resolved", "Resolved"
         REJECTED = "rejected", "Rejected"
+        WITHDRAWN = "withdrawn", "Withdrawn"  # by the citizen, before the review
+    CLOSED_STATUSES = (Status.RESOLVED, Status.REJECTED, Status.WITHDRAWN)
     submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="reports")
     category = models.ForeignKey(Category, on_delete=models.PROTECT)
     district = models.ForeignKey(District, on_delete=models.PROTECT)
@@ -32,13 +41,16 @@ class Report(models.Model):
     photo = models.ImageField(upload_to="reports/%Y/%m/", blank=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.SUBMITTED)
     validated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="validated_reports")
+    tags = models.ManyToManyField(Tag, related_name="reports", blank=True)
     rejection_reason = models.CharField(max_length=500, blank=True)
+    is_demo = models.BooleanField(default=False, editable=False)  # Set only by the demo_data command.
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["district", "status", "severity"]), models.Index(fields=["created_at"])]
     def __str__(self): return f"Report #{self.pk}: {self.category}"
+    def delete(self, *args, **kwargs): raise ValueError("Reports are never deleted. Use reports.services.withdraw_report().")
 
     @property
     def google_maps_url(self):

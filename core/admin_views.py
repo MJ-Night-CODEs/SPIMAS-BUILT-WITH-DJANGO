@@ -19,8 +19,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
-from accounts.models import PasswordHistory, StaffLoginFailure, StaffMFAFailure, StaffRecoveryCode, StaffSession, User
-from accounts.staff_security import client_ip, email_fingerprint
+from accounts.models import PasswordHistory, StaffLoginFailure, StaffMFAFailure, StaffRecoveryCode, User
+from accounts.staff_security import client_ip, email_fingerprint, end_access, how_confirmed
 from audit.models import AuditLog
 from budgets.models import Budget
 from core.admin_forms import BudgetForm, CategoryForm, ExpenditureForm, StaffEditForm, TemporaryPasswordForm
@@ -29,7 +29,7 @@ from reports.models import Category, Report
 from workorders.models import Company, WorkOrder
 
 STAFF_ROLES = (User.Role.ENGINEER, User.Role.PAC, User.Role.MINISTER, User.Role.ADMIN)
-CLOSED = (Report.Status.RESOLVED, Report.Status.REJECTED)
+CLOSED = Report.CLOSED_STATUSES
 
 
 def admin_required(view):
@@ -52,7 +52,7 @@ def admin_required(view):
 def record(request, action, entity_type, entity_id, old=None, new=None):
     AuditLog.objects.create(
         actor=request.user, action=action, entity_type=entity_type, entity_id=entity_id, old_value=old or {},
-        new_value=new or {}, ip_address=client_ip(request), user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
+        new_value={**(new or {}), **how_confirmed(request)}, ip_address=client_ip(request), user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
     )
 
 
@@ -207,7 +207,7 @@ def _apply_user_action(request, person, action, edit_form, password_form, *, is_
             return False
         edit_form.save()
         if before.role != person.role or before.email != person.email:
-            StaffSession.objects.filter(user=person).delete()
+            end_access(person)
         record(request, "staff_account_updated", "user", person.pk, old={"role": before.role}, new={"role": person.role})
         messages.success(request, "Account updated.")
     elif action == "password" and password_form is not None:
@@ -219,7 +219,7 @@ def _apply_user_action(request, person, action, edit_form, password_form, *, is_
             person.must_change_password = True
             person.password_changed_at = timezone.now()
             person.save(update_fields=["password", "must_change_password", "password_changed_at"])
-            StaffSession.objects.filter(user=person).delete()
+            end_access(person)
             record(request, "staff_temporary_password_set", "user", person.pk)
         messages.success(request, "Temporary password set. Share it securely.")
     elif action in {"activate", "deactivate"}:
@@ -229,12 +229,12 @@ def _apply_user_action(request, person, action, edit_form, password_form, *, is_
         person.is_active = action == "activate"
         person.save(update_fields=["is_active"])
         if not person.is_active:
-            StaffSession.objects.filter(user=person).delete()
+            end_access(person)
         record(request, f"account_{action}d", "user", person.pk)
         messages.success(request, f"Account {action}d.")
     elif action == "reset_mfa" and is_staff and not is_self:
         StaffRecoveryCode.objects.filter(user=person).delete()
-        StaffSession.objects.filter(user=person).delete()
+        end_access(person)
         person.mfa_secret, person.mfa_enabled, person.last_totp_step = "", False, -1
         person.save(update_fields=["mfa_secret", "mfa_enabled", "last_totp_step"])
         record(request, "staff_mfa_reset_by_admin", "user", person.pk)
@@ -245,7 +245,7 @@ def _apply_user_action(request, person, action, edit_form, password_form, *, is_
         record(request, "staff_account_unlocked", "user", person.pk)
         messages.success(request, "Sign-in unlocked.")
     elif action == "end_sessions" and is_staff and not is_self:
-        StaffSession.objects.filter(user=person).delete()
+        end_access(person)
         record(request, "staff_sessions_revoked", "user", person.pk)
         messages.success(request, "All of their sessions were ended.")
     else:
@@ -365,6 +365,7 @@ def categories(request):
 def audit_log(request):
     logs = AuditLog.objects.select_related("actor")
     query = request.GET.get("q", "").strip()
+    record(request, "audit_log_viewed", "system", None, new={"filters": {key: value[:100] for key, value in request.GET.items()}})
     start, end = _date(request.GET.get("from")), _date(request.GET.get("to"))
     if query:
         logs = logs.filter(Q(action__icontains=query.replace(" ", "_")) | Q(actor__full_name__icontains=query) | Q(ip_address__startswith=query))

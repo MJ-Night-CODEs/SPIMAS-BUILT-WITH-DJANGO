@@ -17,6 +17,7 @@ class Budget(models.Model):
     released_at = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT)
+    is_demo = models.BooleanField(default=False, editable=False)  # Set only by the demo_data command.
 
 
 class Expenditure(models.Model):
@@ -24,3 +25,4 @@ class Expenditure(models.Model):
     work_order = models.ForeignKey(WorkOrder, null=True, blank=True, on_delete=models.PROTECT)
     spent_amount = models.DecimalField(max_digits=14, decimal_places=2)
     recorded_at = models.DateField(auto_now_add=True)
+    is_demo = models.BooleanField(default=False, editable=False)  # Set only by the demo_data command.

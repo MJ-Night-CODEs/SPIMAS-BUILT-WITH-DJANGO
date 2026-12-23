@@ -1,0 +1,31 @@
+# /etc/systemd/system/spimas.service
+[Unit]
+Description=SPIMAS (gunicorn)
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+# "Started" means that gunicorn listens. When the application cannot load, gunicorn stops and the unit fails.
+Type=notify
+User=spimas
+Group=spimas
+WorkingDirectory=/srv/spimas/app
+EnvironmentFile=/etc/spimas/env
+Environment=DJANGO_SETTINGS_MODULE=config.settings.prod
+ExecStart=/srv/spimas/venv/bin/gunicorn -c deploy/gunicorn.conf.py config.wsgi:application
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+# Requests, SMS and emails under way may finish.
+TimeoutStopSec=60
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/spimas/media
+
+[Install]
+WantedBy=multi-user.target

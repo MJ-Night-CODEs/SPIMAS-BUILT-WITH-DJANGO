@@ -1,0 +1,6 @@
+{% extends 'core/base.html' %}{% block title %}SMS inbox · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><div><h1>SMS inbox</h1><p class="lead">Development only. These messages were not sent to a phone. They disappear after an hour, or when the server restarts.</p></div><a class="btn tonal" href="{% url 'dev_sms_inbox' %}">Refresh</a></div>
+<div class="pane">{% if messages_sent %}<table class="table"><thead><tr><th>To</th><th>Message</th><th>Time</th></tr></thead><tbody>
+  {% for sms in messages_sent %}<tr><td>{{ sms.to }}</td><td data-label="Message">{{ sms.text }}</td><td data-label="Time">{{ sms.at|date:'H:i:s' }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p>No messages yet. Register a citizen or ask for a new code.</p>{% endif %}</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+# /etc/systemd/system/spimas-audit-ship.timer
+[Unit]
+Description=Copy new SPIMAS audit entries to the archive
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+Unit=spimas-job@audit_ship.service
+
+[Install]
+WantedBy=timers.target

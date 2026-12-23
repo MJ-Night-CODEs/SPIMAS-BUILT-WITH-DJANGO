@@ -1,6 +1,7 @@
 from django import forms
 from .models import Report
 from geography.models import Sector
+from .validators import validate_photo_size
 
 
 class ReportForm(forms.ModelForm):
@@ -12,11 +13,12 @@ class ReportForm(forms.ModelForm):
         self.fields["sector"].widget.attrs.update({"data-sector-select": "true"})
         self.fields["district"].empty_label = "Choose a district"
         self.fields["sector"].empty_label = "Choose a sector"
+        self.fields["photo"].validators.append(validate_photo_size)
         self.fields["severity"].choices = Report.Severity.choices  # no empty "---" option
     class Meta:
         model = Report
-        fields = ["category", "district", "sector", "latitude", "longitude", "severity", "description", "photo"]
-        widgets = {"category": forms.RadioSelect, "severity": forms.RadioSelect,
+        fields = ["category", "district", "sector", "latitude", "longitude", "severity", "description", "tags", "photo"]
+        widgets = {"category": forms.RadioSelect, "severity": forms.RadioSelect, "tags": forms.CheckboxSelectMultiple,
                    "photo": forms.FileInput(attrs={"accept": "image/*", "aria-labelledby": "photo-label"}), "description": forms.Textarea(attrs={"maxlength": 500, "rows": 4, "placeholder": "What is broken, and how does it affect people?"}), "latitude": forms.HiddenInput(), "longitude": forms.HiddenInput()}
 
 

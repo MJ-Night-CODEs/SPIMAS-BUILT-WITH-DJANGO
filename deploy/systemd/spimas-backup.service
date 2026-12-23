@@ -1,0 +1,20 @@
+# /etc/systemd/system/spimas-backup.service
+[Unit]
+Description=SPIMAS backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+# Its own user, in the group spimas to read the photos. The site's user cannot read or remove backups.
+User=spimas-backup
+Group=spimas
+WorkingDirectory=/srv/spimas/app
+# Only DATABASE_URL (a role that can only read), MEDIA_ROOT and BACKUP_RECIPIENTS.
+EnvironmentFile=/etc/spimas/backup.env
+ExecStart=/srv/spimas/app/deploy/backup.sh /var/backups/spimas
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/spimas

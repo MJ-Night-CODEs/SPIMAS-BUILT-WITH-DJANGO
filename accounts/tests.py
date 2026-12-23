@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from django.apps import apps
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -19,14 +20,14 @@ from django.utils import timezone
 from accounts.models import OTPCode, User
 from accounts.phone import normalize_rwanda_phone
 from accounts.services import CodeResult, verify_phone_code
-from accounts.sms import SMSDeliveryError, send_sms
+from accounts.sms import BACKENDS, INBOX_KEY, SMSDeliveryError, send_sms
 from geography.models import District, Sector
 
 PASSWORD = "A-really-strong-test-pass-42"
 PHONE = "+250788123456"
 
 
-@override_settings(DEBUG=True, AUTH_MODE="demo", SMS_BACKEND="console", DEV_FIXED_OTP="", OTP_EXPIRY_MINUTES=10, OTP_DEMO_DISPLAY=True)
+@override_settings(DEBUG=True, AUTH_MODE="demo", SMS_BACKEND="console", DEV_SMS_INBOX=True, OTP_EXPIRY_MINUTES=10)
 class CitizenJourneyTests(TestCase):
     def setUp(self):
         self.district = District.objects.create(name="Gasabo", province="Kigali City")
@@ -46,7 +47,8 @@ class CitizenJourneyTests(TestCase):
         return User.objects.get(phone_number=PHONE)
 
     def code(self):
-        return self.client.session["dev_otp"]["code"]
+        """The newest code, read where a developer reads it."""
+        return re.findall(r"code is (\d{6})", self.terminal.getvalue())[-1]
 
     def wrong_code(self):
         return "000000" if self.code() != "000000" else "111111"
@@ -75,7 +77,6 @@ class CitizenJourneyTests(TestCase):
         self.register()
         self.assertRedirects(self.enter(self.code()), reverse("dashboard"))
         self.assertTrue(self.user().is_verified)
-        self.assertNotIn("dev_otp", self.client.session)
         self.client.post(reverse("logout"))
         response = self.client.post(reverse("login"), {"username": "0788 123 456", "password": PASSWORD})
         self.assertRedirects(response, reverse("dashboard"))
@@ -126,59 +127,94 @@ class CitizenJourneyTests(TestCase):
         self.assertEqual(response.redirect_chain[-1][0], reverse("verify_phone"))
 
     def test_failed_sms_does_not_crash_registration(self):
-        with patch("accounts.services.send_sms", side_effect=SMSDeliveryError("down")):
+        with patch("accounts.services.send_sms", side_effect=SMSDeliveryError("down")) as sms:
             response = self.register()
-        self.assertContains(self.client.get(response.url), "could not send the SMS")
-        self.assertFalse(OTPCode.objects.exists())
+        self.assertContains(self.client.get(response.url), "Press Resend code")
+        self.assertContains(self.enter(re.search(r"\d{6}", sms.call_args[0][1])[0]), "expired")  # it never arrived, so it is cancelled
+        self.age_codes(seconds=61)
         self.resend()
-        self.assertEqual(OTPCode.objects.count(), 1)
+        self.assertRedirects(self.enter(self.code()), reverse("dashboard"))
 
-    def test_code_is_shown_in_terminal_and_yellow_box(self):
-        self.register()
-        self.assertIn(PHONE, self.terminal.getvalue())
-        self.assertIn(self.code(), self.terminal.getvalue())
-        page = self.client.get(reverse("verify_phone"))
-        self.assertContains(page, "DEVELOPMENT MODE")
-        self.assertContains(page, self.code())
-
-    @override_settings(OTP_DEMO_DISPLAY=False)
-    def test_demo_display_off_keeps_code_in_terminal_only(self):
-        self.register()
-        self.assertNotIn("dev_otp", self.client.session)
-        code = re.search(r"code is (\d{6})", self.terminal.getvalue()).group(1)
-        page = self.client.get(reverse("verify_phone"))
-        self.assertNotContains(page, code)
-        self.assertContains(page, "server terminal")
-        self.assertRedirects(self.enter(code), reverse("dashboard"))
-
-    def test_yellow_box_is_hidden_outside_dev_mode(self):
-        self.register()
+    def test_code_is_only_in_the_terminal(self):
+        answers = [self.register(), self.client.get(reverse("verify_phone"))]
         code = self.code()
-        for unsafe in ({"DEBUG": False}, {"AUTH_MODE": "production"}, {"SMS_BACKEND": "africastalking"}):
-            with self.subTest(unsafe), override_settings(**unsafe):
-                page = self.client.get(reverse("verify_phone"))
-                self.assertNotContains(page, "DEVELOPMENT MODE")
-                self.assertNotContains(page, code)
+        self.assertIn(f"To:      {PHONE}", self.terminal.getvalue())
+        answers += [self.enter("000000" if code != "000000" else "111111"), self.client.get(reverse("resend_phone_code"), {"phone": PHONE})]
+        answers += [self.client.get("/api/v1/me/"), self.client.post("/api/v1/token/", {"username": PHONE, "password": PASSWORD}), self.client.get(reverse("home"))]
+        for answer in answers:
+            self.assertNotContains(answer, code, status_code=answer.status_code)
+        self.assertNotIn(code, str(dict(self.client.session)))
+        self.assertNotIn(code, OTPCode.objects.get().code_hash)
 
-    @override_settings(DEV_FIXED_OTP="123456")
-    def test_fixed_code_works_only_in_demo_mode(self):
-        from accounts.services import _new_code
+    def test_reset_code_is_only_in_the_terminal(self):
         self.register()
-        self.assertEqual(self.code(), "123456")
-        for unsafe in ({"DEBUG": False}, {"AUTH_MODE": "production"}):
-            with self.subTest(unsafe), override_settings(**unsafe), patch("accounts.services.secrets.randbelow", return_value=7):
-                self.assertEqual(_new_code(), "000007")
+        self.enter(self.code())
+        page = self.client_class().post(reverse("password_forgot"), {"phone_number": PHONE}, follow=True)
+        self.assertRegex(self.terminal.getvalue(), r"password reset code is \d{6}")
+        self.assertNotContains(page, self.code())
+
+    def test_codes_are_random(self):
+        from accounts.services import _new_code
+        codes = {_new_code() for _ in range(200)}
+        self.assertGreater(len(codes), 190)
+        self.assertTrue(all(re.fullmatch(r"\d{6}", code) for code in codes))
+
+    def test_failed_verification_does_not_sign_in(self):
+        self.register()
+        self.enter(self.wrong_code())
+        self.assertNotIn("_auth_user_id", self.client.session)
+        page = self.client.post(reverse("login"), {"username": PHONE, "password": PASSWORD})
+        self.assertContains(page, "not verified yet")  # the password alone is not enough
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_inbox_shows_messages_to_administrators_only(self):
+        self.register()
+        url, code = reverse("dev_sms_inbox"), self.code()
+        self.assertTrue(self.client_class().get(url).url.startswith(reverse("staff_login")))
+        self.enter(code)
+        self.assertTrue(self.client.get(url).url.startswith(reverse("staff_login")))  # a citizen
+        engineer = User.objects.create_user("Eng", User.Role.ENGINEER, PASSWORD, email="eng@gov.rw", district=self.district)
+        admin = User.objects.create_superuser(email="root@gov.rw", password=PASSWORD, full_name="Root")
+        with override_settings(STAFF_MFA_REQUIRED=False):
+            for person, status in ((engineer, 403), (admin, 200)):
+                self.sign_in_staff(person)
+                page = self.client.get(url)
+                self.assertEqual(page.status_code, status)
+                (self.assertContains if status == 200 else self.assertNotContains)(page, code, status_code=status)
+            self.assertIn("no-store", page["Cache-Control"])
+            self.assertContains(self.client.get(reverse("admin_home")), url)
+            for off in ({"DEBUG": False}, {"DEV_SMS_INBOX": False}, {"SMS_BACKEND": "africastalking"}, {"AUTH_MODE": "production"}):
+                with self.subTest(off), override_settings(**off, STAFF_MFA_REQUIRED=True):
+                    self.sign_in_staff(admin)
+                    self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_inbox_is_off_unless_asked_for(self):
+        with override_settings(DEV_SMS_INBOX=False):
+            self.register()
+            self.assertIsNone(cache.get(INBOX_KEY))
+        self.assertRegex(self.code(), r"\d{6}")
+
+    def sign_in_staff(self, person):
+        from core.test_admin import AdminAreaTests
+        AdminAreaTests.sign_in(self, person)
+
+    def test_another_provider_needs_no_change_in_the_sign_in_code(self):
+        sent = []
+        with patch.dict(BACKENDS, mtn=lambda phone, text: sent.append((phone, text))), override_settings(SMS_BACKEND="mtn", AUTH_MODE="production", DEBUG=False):
+            self.register()
+            self.assertEqual((sent[0][0], self.terminal.getvalue()), (PHONE, ""))
+            self.assertRedirects(self.enter(re.search(r"\d{6}", sent[0][1])[0]), reverse("dashboard"))
 
     def test_used_code_and_older_codes_never_work_again(self):
         self.register()
-        user, old = self.user(), self.code()
+        old = self.code()
         self.age_codes(seconds=61)
         with patch("accounts.services._new_code", return_value="222222" if old != "222222" else "333333"):
             self.resend()
         new = self.code()
-        self.assertEqual(verify_phone_code(user, new), CodeResult.OK)
-        self.assertEqual(verify_phone_code(user, new), CodeResult.EXPIRED)
-        self.assertEqual(verify_phone_code(user, old), CodeResult.EXPIRED)
+        self.assertEqual(verify_phone_code(PHONE, new), (CodeResult.OK, self.user()))
+        self.assertEqual(verify_phone_code(PHONE, new), (CodeResult.EXPIRED, None))
+        self.assertEqual(verify_phone_code(PHONE, old), (CodeResult.EXPIRED, None))
 
     def test_registering_again_resumes_without_a_duplicate(self):
         self.register()
@@ -197,16 +233,18 @@ class CitizenJourneyTests(TestCase):
             "full_name": "Somebody Else", "phone_number": PHONE, "district": self.district.pk,
             "password": "Another-strong-pass-77",
         })
-        self.assertContains(response, "already exists")
+        self.assertRedirects(response, reverse("verify_phone"))  # the answer does not tell; the SMS does
         self.assertEqual((self.user().full_name, self.user().password), ("Test Citizen", before))
-        self.assertNotIn("pending_phone_user_id", self.client.session)
+        self.assertEqual(User.objects.count(), 1)
 
     def test_verified_account_cannot_be_registered_again(self):
         self.register()
         self.enter(self.code())
         self.client = self.client_class()
-        self.assertContains(self.register(), "already exists")
-        self.assertTrue(self.user().is_verified)
+        self.age_codes(seconds=61)
+        self.assertRedirects(self.register(), reverse("verify_phone"))
+        self.assertIn("it already has one", self.terminal.getvalue())
+        self.assertEqual(User.objects.count(), 1)
 
     @override_settings(OTP_EXPIRY_MINUTES=3)
     def test_expiry_is_configurable_and_sent_to_the_countdown(self):
@@ -260,8 +298,9 @@ class SMSSafetyTests(SimpleTestCase):
         values = {
             "DJANGO_SETTINGS_MODULE": module, "SECRET_KEY": "test-only-" + "x" * 50, "ALLOWED_HOSTS": "example.rw",
             "STAFF_ADMIN_URL": "staff-control-0123456789abcdef/", "STAFF_EMAIL_DOMAINS": "gov.rw",
-            "AUTH_MODE": "production", "SMS_BACKEND": "", "DEV_FIXED_OTP": "", "AT_API_KEY": "", "AT_USERNAME": "",
-            "OTP_EXPIRY_MINUTES": "5", "OTP_DEMO_DISPLAY": "True", "STAFF_MFA_REQUIRED": "True", **env,
+            "AUTH_MODE": "production", "SMS_BACKEND": "", "DEV_SMS_INBOX": "False", "AT_API_KEY": "", "AT_USERNAME": "",
+            "OTP_EXPIRY_MINUTES": "5", "STAFF_MFA_REQUIRED": "True",
+            "DATABASE_URL": "postgres://spimas:x@db.example/spimas", "CACHE_URL": "redis://127.0.0.1:6379/0", "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend", **env,
         }
         return subprocess.run([sys.executable, "-c", "import django; django.setup()"], cwd=settings.BASE_DIR,
                               env={**os.environ, **values}, capture_output=True, text=True)
@@ -273,7 +312,8 @@ class SMSSafetyTests(SimpleTestCase):
                 ({"AUTH_MODE": "other"}, "AUTH_MODE must be"),
                 ({"SMS_BACKEND": "console"}, "needs a real SMS provider"),
                 ({}, "needs a real SMS provider"),
-                ({**self.REAL_SMS, "DEV_FIXED_OTP": "123456"}, "DEV_FIXED_OTP only works with AUTH_MODE=demo"),
+                ({**self.REAL_SMS, "DEV_SMS_INBOX": "True"}, "DEV_SMS_INBOX only works with AUTH_MODE=demo"),
+                ({"SMS_BACKEND": "mock"}, "needs a real SMS provider"),
                 ({**self.REAL_SMS, "STAFF_MFA_REQUIRED": "False"}, "STAFF_MFA_REQUIRED=False only works with AUTH_MODE=demo"),
                 ({"AUTH_MODE": "demo", "STAFF_MFA_REQUIRED": "False"}, "AUTH_MODE=demo is for local development only"),
                 ({"SMS_BACKEND": "africastalking"}, "needs AT_API_KEY and AT_USERNAME"),
@@ -288,10 +328,19 @@ class SMSSafetyTests(SimpleTestCase):
     def test_app_starts_with_safe_settings(self):
         for module, env in (("config.settings.prod", {"DEBUG": "False", **self.REAL_SMS}),
                             ("config.settings.dev", {"DEBUG": "True", **self.REAL_SMS}),
-                            ("config.settings.dev", {"DEBUG": "True", "AUTH_MODE": "demo", "DEV_FIXED_OTP": "123456"})):
+                            ("config.settings.dev", {"DEBUG": "True", "AUTH_MODE": "demo", "SMS_BACKEND": "console", "DEV_SMS_INBOX": "True"})):
             with self.subTest(module):
                 result = self.start_app(module, **env)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_development_uses_the_console_when_nothing_is_set(self):
+        code = "import django; django.setup(); from django.conf import settings as s; print(s.SMS_BACKEND, s.AUTH_MODE, s.DEV_SMS_INBOX)"
+        values = {"DJANGO_SETTINGS_MODULE": "config.settings.dev", "SECRET_KEY": "x" * 50, "SMS_BACKEND": "", "DEBUG": "True"}
+        environment = {key: value for key, value in os.environ.items() if key not in ("AUTH_MODE", "DEV_SMS_INBOX")}
+        # Without the .env file, so the result does not depend on this computer.
+        patch_env = "import environ; environ.Env.read_env = staticmethod(lambda *a, **k: None); "
+        result = subprocess.run([sys.executable, "-c", patch_env + code], cwd=settings.BASE_DIR, env={**environment, **values}, capture_output=True, text=True)
+        self.assertEqual(result.stdout.strip(), "console demo False", result.stderr)
 
     def test_demo_mode_refuses_a_real_sms_provider(self):
         result = self.start_app("config.settings.dev", DEBUG="True", AUTH_MODE="demo", SMS_BACKEND="africastalking")

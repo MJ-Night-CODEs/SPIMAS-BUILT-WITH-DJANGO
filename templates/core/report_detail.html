@@ -1,4 +1,4 @@
-{% extends 'core/base.html' %}{% block title %}Report #{{ report.pk }} · SPIMAS{% endblock %}{% block content %}
+{% extends 'core/base.html' %}{% load static %}{% block title %}Report #{{ report.pk }} · SPIMAS{% endblock %}{% block content %}
 <div class="page-head"><h1>{{ report.category }} in {{ report.district }}</h1><span class="status status-{{ report.status }}">{{ report.get_status_display }}</span></div>
 <div class="split">
   <article class="pane">
@@ -9,6 +9,7 @@
       {% if report.sector %}<div><dt>Sector</dt><dd>{{ report.sector.name }}</dd></div>{% endif %}
       <div><dt>Submitted</dt><dd>{{ report.created_at|date:'j M Y, H:i' }}</dd></div>
       <div><dt>Reported by</dt><dd>{% if user.role == 'citizen' %}You{% else %}Community member{% endif %}</dd></div>
+      {% if tags %}<div><dt>Affects</dt><dd id="report-tags">{{ tags|join:", " }}</dd></div>{% endif %}
       {% if report.google_maps_url %}<div><dt>Location</dt><dd><a href="{{ report.google_maps_url }}" target="_blank" rel="noopener">Open in Google Maps</a></dd></div>{% endif %}
     </dl>
     {% if report.photo %}<img class="report-photo" src="{{ report.photo.url }}" alt="Photo of the reported issue">{% endif %}
@@ -16,6 +17,12 @@
   </article>
   <aside class="pane"><h2>Progress</h2><ol class="timeline">{% for item in report.history.all %}<li><b>{{ item.status_label }}</b><p class="muted">{{ item.created_at|date:'j M Y, H:i' }}{% if item.note %}<br>{{ item.note }}{% endif %}</p></li>{% empty %}<li>Submitted, waiting for review.</li>{% endfor %}</ol></aside>
 </div>
+{% if can_edit %}<section class="pane foot"><h2>Change this report</h2>
+  <p class="lead">You can edit or withdraw it until an engineer starts the review. A withdrawn report stays on record, but nobody will act on it.</p>
+  <form class="form" data-api-report="{{ report.pk }}">{% csrf_token %}
+    <p class="notice error" data-api-error role="alert" hidden></p>
+    <div class="actions"><a class="btn" href="{% url 'report_edit' report.pk %}">Edit report</a><button type="button" class="btn danger" data-api-withdraw>Withdraw report</button></div>
+  </form></section>{% endif %}
 {% if user.role == 'engineer' or user.role == 'admin' or user.role == 'minister' %}<section class="pane foot"><h2>Update this report</h2>
   {% if decision_form.fields.action.choices %}<form method="post" action="{% url 'report_decision' report.pk %}" class="form">{% csrf_token %}
     {% include 'core/_field.html' with field=decision_form.action %}
@@ -23,4 +30,4 @@
     {% include 'core/_field.html' with field=decision_form.note %}
     <div class="actions"><button class="btn">Save update</button></div>
   </form>{% elif report.status == 'assigned' %}<p class="lead">Waiting for the company to start work. The next step comes from its <a href="{% url 'workorders' %}">work order</a>.</p>{% else %}<p class="lead">This report is closed.</p>{% endif %}</section>{% endif %}
-{% endblock %}
+{% endblock %}{% block scripts %}{% if can_edit %}<script defer src="{% static 'core/api.js' %}"></script>{% endif %}{% endblock %}

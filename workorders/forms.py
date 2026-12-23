@@ -1,8 +1,10 @@
 from django import forms
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
+from django.db.models import Q
 from .models import Company, WorkOrder
 from accounts.models import User
+from reports.validators import validate_photo_size
 
 
 class CompanyForm(forms.ModelForm):
@@ -13,16 +15,16 @@ class CompanyForm(forms.ModelForm):
         fields = ["name", "registration_number", "contact_person", "phone", "district", "email", "password"]
 
     def clean_email(self):
-        email = self.cleaned_data["email"].strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("An account with this email already exists.")
-        return email
+        return self.cleaned_data["email"].strip().lower()
 
     def clean_phone(self):
-        phone = self.cleaned_data["phone"].strip()
-        if User.objects.filter(phone_number=phone).exists():
-            raise forms.ValidationError("An account with this phone number already exists.")
-        return phone
+        return self.cleaned_data["phone"].strip()
+
+    def validate_unique(self):
+        """Not shown on the page: the answer must not tell who has an account. See company_apply()."""
+        data = self.cleaned_data
+        self.already_used = (User.objects.filter(Q(email__iexact=data.get("email")) | Q(phone_number=data.get("phone"))).exists()
+                             or Company.objects.filter(registration_number=data.get("registration_number")).exists())
 
     def clean_password(self):
         password = self.cleaned_data["password"]
@@ -37,7 +39,7 @@ class CompanyForm(forms.ModelForm):
 
 
 class WorkOrderUpdateForm(forms.ModelForm):
-    evidence = forms.ImageField(required=False, label="Photo of the work", widget=forms.FileInput(attrs={"accept": "image/*"}))
+    evidence = forms.ImageField(required=False, validators=[validate_photo_size], label="Photo of the work", widget=forms.FileInput(attrs={"accept": "image/*"}))
 
     class Meta:
         model = WorkOrder

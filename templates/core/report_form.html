@@ -1,10 +1,10 @@
-{% extends 'core/base.html' %}{% load static %}{% block title %}Report an issue · SPIMAS{% endblock %}{% block content %}
+{% extends 'core/base.html' %}{% load static %}{% block title %}{% if editing %}Edit report #{{ editing }}{% else %}Report an issue{% endif %} · SPIMAS{% endblock %}{% block content %}
 <style nonce="{{ request.csp_nonce }}"></style>{# Google Maps reuses this nonce for its own styles. #}
 <div class="report-layout">
   <section class="pane">
-    <h1>Report an issue</h1>
+    <h1>{% if editing %}Edit report #{{ editing }}{% else %}Report an issue{% endif %}</h1>
     <p class="lead">Tell the district team what is damaged and mark the place on the map.</p>
-    <form id="report-form" method="post" enctype="multipart/form-data" class="form" data-offline-draft data-submit-once="Submitting…">
+    <form id="report-form" method="post" enctype="multipart/form-data" class="form"{% if not editing %} data-offline-draft{% endif %} data-submit-once="{% if editing %}Saving…{% else %}Submitting…{% endif %}">
       {% csrf_token %}{{ form.latitude }}{{ form.longitude }}
       {% for error in form.non_field_errors %}<p class="notice error" role="alert">{{ error }}</p>{% endfor %}
       {% if form.latitude.errors or form.longitude.errors %}<p class="notice error" role="alert">That location could not be read. Mark it on the map again.</p>{% endif %}
@@ -21,11 +21,17 @@
       {% include 'core/_field.html' with field=form.district %}
       {% include 'core/_field.html' with field=form.sector %}
       {% include 'core/_field.html' with field=form.description %}
+      {% if form.tags|length %}<fieldset>
+        <legend class="group-label">What does it affect? (optional)</legend>
+        <div class="chips">{% for box in form.tags %}<label class="chip">{{ box.tag }}{{ box.choice_label }}</label>{% endfor %}</div>
+        {{ form.tags.errors }}
+      </fieldset>{% endif %}
       <div>
-        <div class="photo">{% icon 'add_a_photo' %}<span id="photo-label">Add a photo (optional, up to 5 MB)</span>{{ form.photo }}</div>
+        <div class="photo">{% icon 'add_a_photo' %}<span id="photo-label">{% if form.instance.photo %}Replace the photo{% else %}Add a photo{% endif %} (optional, up to 5 MB)</span>{{ form.photo }}</div>
         {{ form.photo.errors }}
       </div>
-      <button class="btn wide">Submit report</button>
+      <button class="btn wide">{% if editing %}Save changes{% else %}Submit report{% endif %}</button>
+      {% if editing %}<a class="btn outlined wide" href="{% url 'report_detail' editing %}">Cancel</a>{% endif %}
     </form>
   </section>
   <section class="map-pane" aria-label="Issue location">

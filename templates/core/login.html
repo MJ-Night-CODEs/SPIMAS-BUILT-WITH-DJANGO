@@ -4,6 +4,7 @@
   <p class="lead">Use your citizen phone number and password.</p>
   <form method="post" class="form" data-submit-once="Signing in…">{% include 'core/_form.html' %}<button class="btn wide">Sign in</button></form>
   {% if phone_unverified %}<form method="post" action="{% url 'resend_phone_code' %}" class="foot">{% csrf_token %}<input type="hidden" name="phone_number" value="{{ resend_phone }}"><button class="btn tonal wide">Resend code</button></form>{% endif %}
+  <p class="foot"><a href="{% url 'password_forgot' %}">Forgot your password?</a></p>
   <p class="foot">New here? <a href="{% url 'register' %}">Create an account</a></p>
 </div>
 {% endblock %}
