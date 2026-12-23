@@ -8,7 +8,7 @@ from django.conf import settings
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.contrib.sessions.backends.base import UpdateError
 from django.contrib.sessions.exceptions import SessionInterrupted
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
@@ -33,7 +33,7 @@ class PortalSessionMiddleware(SessionMiddleware):
     def process_request(self, request):
         path = request.path_info
         staff_path = path.startswith(("/staff/", "/admin", "/" + settings.STAFF_ADMIN_URL))
-        citizen_path = path.startswith(("/accounts/login/", "/accounts/register/", "/accounts/verify-phone/", "/accounts/resend-code/", "/accounts/logout/"))
+        citizen_path = path.startswith(("/accounts/login/", "/accounts/register/", "/accounts/verify-phone/", "/accounts/resend-code/", "/accounts/password/", "/accounts/logout/"))
         portal = request.COOKIES.get("spimas_portal")
         if staff_path:
             cookie_name = settings.STAFF_SESSION_COOKIE_NAME
@@ -124,6 +124,13 @@ class StaffPortalSecurityMiddleware:
         )
         return response
 
+    def send_to(self, request, page):
+        """Redirect people to a staff page. The API answers 403 instead, because scripts cannot use a page."""
+        if request.path_info.startswith("/api/"):
+            return self.secure_response(request, JsonResponse(
+                {"detail": "Your staff session needs attention. Open the staff portal to continue.", "code": page}, status=403))
+        return self.secure_response(request, redirect(page))
+
     def __call__(self, request):
         path = request.path_info
         request.csp_nonce = secrets.token_urlsafe(18)
@@ -151,26 +158,28 @@ class StaffPortalSecurityMiddleware:
             if user.role == User.Role.PAC and request.method not in {"GET", "HEAD", "OPTIONS"} and not path.startswith(pac_security_paths):
                 from accounts.staff_security import audit_security
                 audit_security(request, "permission_denied", user, new_value={"reason": "pac_read_only"})
+                if path.startswith("/api/"):
+                    return self.secure_response(request, JsonResponse({"detail": "PAC members have read-only access."}, status=403))
                 return self.secure_response(request, HttpResponse(status=403))
             if path.startswith("/staff/mfa/") and StaffMFAFailure.objects.filter(
                 user=user, ip_address=client_ip(request), created_at__gte=timezone.now() - timedelta(minutes=15)
             ).count() >= 5:
                 request.session.flush()
-                return self.secure_response(request, redirect("staff_login"))
+                return self.send_to(request, "staff_login")
             if path.startswith(admin_prefix) and not user.is_superuser:
                 return self.secure_response(request, HttpResponse(status=404))
-            allowed = path.startswith(("/staff/mfa/", "/staff/logout/", "/accounts/logout/", "/static/", "/media/"))
+            allowed = path.startswith(("/staff/mfa/", "/staff/logout/", "/accounts/logout/", "/static/"))
             mfa_required = staff_mfa_required()
             if mfa_required and request.session.get("staff_mfa_skipped"):
                 # Signed in while demo mode had codes switched off: start again with a code.
                 request.session.flush()
-                return self.secure_response(request, redirect("staff_login"))
+                return self.send_to(request, "staff_login")
             verified_at = request.session.get("staff_mfa_verified_at")
             if not verified_at and not allowed and path != "/staff/login/":
-                return self.secure_response(request, redirect("staff_mfa"))
+                return self.send_to(request, "staff_mfa")
             if verified_at:
                 if user.must_change_password and path not in ("/staff/password/change/", "/staff/mfa/") and not path.startswith(("/accounts/logout/", "/static/")):
-                    return redirect("staff_password_change")
+                    return self.send_to(request, "staff_password_change")
                 if user.role in (User.Role.PAC, User.Role.ADMIN):
                     changed = user.password_changed_at or user.created_at
                     expires_in = settings.STAFF_PASSWORD_EXPIRY_DAYS - (timezone.now() - changed).days
@@ -189,18 +198,21 @@ class StaffPortalSecurityMiddleware:
                     from accounts.staff_security import audit_security
                     audit_security(request, "staff_session_killed", user, new_value={"reason": reason})
                     request.session.flush()
-                    return self.secure_response(request, redirect("staff_login"))
+                    return self.send_to(request, "staff_login")
                 if not StaffSession.objects.filter(user=user, session_key_hash=session_fingerprint(request.session.session_key)).exists():
                     from accounts.staff_security import audit_security
                     audit_security(request, "staff_session_killed", user, new_value={"reason": "session_revoked"})
                     request.session.flush()
-                    return self.secure_response(request, redirect("staff_login"))
-                sensitive = path.startswith(("/admin-panel/", "/budgets/")) or (path.startswith("/reports/") and path.endswith("/decision/"))
+                    return self.send_to(request, "staff_login")
+                sensitive = (path.startswith(("/admin-panel/", "/budgets/", admin_prefix)) or (path.startswith("/reports/") and path.endswith("/decision/"))
+                             or (path.startswith("/workorders/") and path.endswith("/update/")))
+                if path.startswith("/api/") and "/profiles/" not in path and request.method not in {"GET", "HEAD", "OPTIONS"}:
+                    sensitive = True
                 last_mfa = request.session.get("staff_mfa_verified_at")
                 if mfa_required and sensitive and now - last_mfa > 15 * 60 and path != "/staff/mfa/":
                     # A form cannot be replayed after the code, so start again from the dashboard.
                     request.session["staff_pending_next"] = request.get_full_path() if request.method == "GET" else "/dashboard/"
-                    return redirect("staff_mfa")
+                    return self.send_to(request, "staff_mfa")
                 request.session["staff_last_activity"] = now
                 StaffSession.objects.filter(user=user, session_key_hash=session_fingerprint(request.session.session_key)).update(last_seen_at=timezone.now())
 
@@ -213,4 +225,6 @@ class StaffPortalSecurityMiddleware:
         if path in {"/staff/login/", "/staff/mfa/", "/staff/password/change/", "/staff/password/reset/"}:
             response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             response["Pragma"] = "no-cache"
+        elif path.startswith("/api/v"):
+            response["Cache-Control"] = "no-store"  # tokens and personal data
         return response

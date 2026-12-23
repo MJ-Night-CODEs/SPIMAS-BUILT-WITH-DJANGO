@@ -6,8 +6,9 @@ from django.core.validators import RegexValidator
 from geography.models import District, Sector
 from accounts.phone import normalize_rwanda_phone
 from accounts.models import OTPCode
-from accounts.staff_security import client_ip, email_domain_allowed, lockout_message, lockout_minutes, normalized_email
-from accounts.backends import CitizenPhoneBackend, StaffEmailBackend
+from accounts.staff_security import check_citizen_password, client_ip, email_domain_allowed, lockout_message, lockout_minutes, normalized_email
+from accounts.backends import StaffEmailBackend
+from core.ratelimit import forget, over_limit
 import secrets
 
 User = get_user_model()
@@ -31,7 +32,9 @@ class LoginForm(AuthenticationForm):
         username = self.cleaned_data.get("username")
         password = self.cleaned_data.get("password")
         if username and password:
-            self.user_cache = CitizenPhoneBackend().authenticate(self.request, username=username, password=password)
+            self.user_cache, minutes = check_citizen_password(self.request, username, password)
+            if minutes:
+                raise forms.ValidationError(lockout_message(minutes), code="locked")
             if self.user_cache is None:
                 raise forms.ValidationError(self.error_messages["invalid_login"], code="invalid_login")
             self.user_cache.backend = "accounts.backends.CitizenPhoneBackend"
@@ -79,6 +82,8 @@ class StaffLoginForm(LoginForm):
             minutes = lockout_minutes(username, client_ip(self.request))
             if minutes:
                 raise forms.ValidationError(lockout_message(minutes), code="locked")
+            if over_limit("staff-password", f"{username}|{client_ip(self.request)}", 10, 60):
+                raise forms.ValidationError(lockout_message(1), code="locked")
         if self.show_captcha:
             question = self.request.session.pop("staff_captcha", {})
             if data.get("captcha_answer", "").strip() != str(question.get("a", 0) + question.get("b", 0)):
@@ -87,6 +92,7 @@ class StaffLoginForm(LoginForm):
             self.user_cache = StaffEmailBackend().authenticate(self.request, username=username, password=password)
             if self.user_cache is None:
                 raise forms.ValidationError(self.error_messages["invalid_login"], code="invalid_login")
+            forget("staff-password", f"{username}|{client_ip(self.request)}")
             self.user_cache.backend = "accounts.backends.StaffEmailBackend"
             self.confirm_login_allowed(self.user_cache)
         return data
@@ -154,7 +160,6 @@ class CitizenRegistrationForm(forms.ModelForm):
         model = User
         fields = ["full_name", "phone_number", "national_id", "district", "sector"]
         widgets = {"phone_number": forms.TelInput(attrs={"autocomplete": "tel-national", "placeholder": "0788 123 456"})}
-        error_messages = {"phone_number": {"unique": "An account with this phone number already exists. Sign in instead. If the phone is not verified yet, you can verify it from there."}}
     def clean(self):
         data = super().clean()
         if data.get("phone_number"):
@@ -162,9 +167,21 @@ class CitizenRegistrationForm(forms.ModelForm):
                 data["phone_number"] = normalize_rwanda_phone(data["phone_number"])
             except ValueError as exc:
                 self.add_error("phone_number", str(exc))
+        if data.get("password"):
+            try:
+                validate_password(data["password"], User(full_name=data.get("full_name", ""), phone_number=data.get("phone_number")))
+            except forms.ValidationError as exc:
+                self.add_error("password", exc)
         if data.get("sector") and data.get("district") and data["sector"].district_id != data["district"].id:
             self.add_error("sector", "Choose a sector in the selected district.")
         return data
+    def validate_unique(self):
+        """Not shown on the page: the answer must not tell which numbers have an account. See register()."""
+        try:
+            self.instance.validate_unique(exclude=self._get_validation_exclusions())
+            self.already_used = set()
+        except forms.ValidationError as exc:
+            self.already_used = set(exc.message_dict)
     def save(self, commit=True):
         user = super().save(commit=False)
         user.role = User.Role.CITIZEN
@@ -185,7 +202,30 @@ class PhoneVerificationForm(forms.Form):
 
 
 class ResendCodeForm(forms.Form):
-    phone_number = forms.CharField(label="Phone number", max_length=30)
+    phone_number = forms.CharField(label="Phone number", max_length=30, widget=forms.TextInput(attrs={"autocomplete": "username", "inputmode": "tel", "placeholder": "0788 123 456"}))
+
+    def clean_phone_number(self):
+        try:
+            return normalize_rwanda_phone(self.cleaned_data["phone_number"])
+        except ValueError as exc:
+            raise forms.ValidationError(str(exc)) from exc
+
+
+class PasswordResetForm(PhoneVerificationForm):
+    new_password = forms.CharField(label="New password", min_length=12, max_length=128, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}), help_text="At least 12 characters.")
+    confirm_password = forms.CharField(label="New password again", max_length=128, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+
+    def clean(self):
+        data = super().clean()
+        if form_password := data.get("new_password"):
+            try:
+                validate_password(form_password)
+            except forms.ValidationError as exc:
+                self.add_error("new_password", exc)
+            if form_password != data.get("confirm_password"):
+                self.add_error("confirm_password", "The two passwords are not the same.")
+        return data
+
     def clean_phone_number(self):
         try:
             return normalize_rwanda_phone(self.cleaned_data["phone_number"])

@@ -52,7 +52,7 @@ def audit_label(action):
 
 # Detail pages highlight their section in the navigation.
 SECTIONS = {"admin_user": "admin_users", "staff_account_create": "admin_users", "admin_budget": "admin_budgets",
-            "report_detail": "reports", "workorder_update": "workorders"}
+            "report_detail": "reports", "report_edit": "reports", "workorder_update": "workorders"}
 
 
 @register.simple_tag(takes_context=True)

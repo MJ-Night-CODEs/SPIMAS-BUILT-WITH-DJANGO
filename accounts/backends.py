@@ -4,6 +4,7 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.db.models import Q
 
 from .phone import normalize_rwanda_phone
+from .sms import is_demo_mode
 from .staff_security import email_domain_allowed, normalized_email
 
 
@@ -14,7 +15,13 @@ def _dummy_check(password):
     check_password(password or "", _DUMMY_PASSWORD_HASH)
 
 
-class CitizenPhoneBackend(ModelBackend):
+class SpimasBackend(ModelBackend):
+    def user_can_authenticate(self, user):
+        """Also asked for every request of an open session. Sample accounts have a public password."""
+        return super().user_can_authenticate(user) and (not user.is_demo or is_demo_mode())
+
+
+class CitizenPhoneBackend(SpimasBackend):
     """Authenticate verified citizens by canonical Rwanda phone number only."""
     def authenticate(self, request, username=None, password=None, **kwargs):
         if not username or not password:
@@ -35,7 +42,7 @@ class CitizenPhoneBackend(ModelBackend):
         return user
 
 
-class StaffEmailBackend(ModelBackend):
+class StaffEmailBackend(SpimasBackend):
     """Authenticate staff by normalized institutional email; this backend has no phone lookup."""
     STAFF_ROLES = {"engineer", "pac", "minister", "admin"}
 

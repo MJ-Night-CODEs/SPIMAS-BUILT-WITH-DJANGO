@@ -1,0 +1,11 @@
+# /etc/systemd/system/spimas-backup.timer
+[Unit]
+Description=Daily SPIMAS backup
+
+[Timer]
+OnCalendar=*-*-* 02:00
+Persistent=true
+Unit=spimas-backup.service
+
+[Install]
+WantedBy=timers.target

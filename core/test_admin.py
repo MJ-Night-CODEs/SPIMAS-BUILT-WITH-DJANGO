@@ -205,7 +205,8 @@ class AdminAreaTests(TestCase):
 
     def test_company_application_rejects_a_used_email(self):
         data = {"name": "New Co", "registration_number": "R2", "contact_person": "N", "phone": "0788111222", "district": self.district.pk, "email": "OWNER@build.rw", "password": PASSWORD}
-        self.assertContains(self.client_class().post(reverse("company_apply"), data), "already exists")
+        self.assertRedirects(self.client_class().post(reverse("company_apply"), data), reverse("home"))  # the email tells, not the page
+        self.assertFalse(Company.objects.filter(name="New Co").exists())
 
     def test_work_photo_must_be_an_image(self):
         order = WorkOrder.objects.create(report=self.report, company=self.company, assigned_by=self.admin)

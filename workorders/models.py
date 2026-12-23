@@ -12,6 +12,7 @@ class Company(models.Model):
     phone = models.CharField(max_length=20)
     district = models.ForeignKey(District, on_delete=models.PROTECT)
     approved = models.BooleanField(default=False)
+    is_demo = models.BooleanField(default=False, editable=False)  # Set only by the demo_data command.
     def __str__(self): return self.name
 
 
@@ -30,6 +31,7 @@ class WorkOrder(models.Model):
     assigned_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     verified_at = models.DateTimeField(null=True, blank=True)
+    is_demo = models.BooleanField(default=False, editable=False)  # Set only by the demo_data command.
     class Meta:
         constraints = [models.UniqueConstraint(fields=["report"], condition=~models.Q(status="cancelled"), name="one_active_order_per_report")]
         ordering = ["-assigned_at"]

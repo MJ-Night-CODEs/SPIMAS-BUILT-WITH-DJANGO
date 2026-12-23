@@ -1,23 +1,30 @@
 """Add or remove sample data for a local demonstration. Every person, company and report here is invented."""
+import sys
 from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from accounts.models import User
 from accounts.sms import is_demo_mode
+from accounts.staff_security import end_access
 from audit.models import AuditLog
 from budgets.models import Budget, Expenditure
+from core.apps import PRODUCTION_MARK
 from geography.models import District, Sector
 from reports.models import Category, Report, ReportHistory
 from workorders.models import Company, WorkOrder
 
 PASSWORD = "Spimas-Demo-2026"  # Shared by all sample accounts, which only demo mode can create.
 ADDED, REMOVED = "demo_data_added", "demo_data_removed"
+CONFIRMATION = "remove demo data"
+LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
+DELETE_ORDER = (Expenditure, Budget, WorkOrder, Report, Company, User)  # Rows that point to others go first.
 
 # sector: (district, latitude, longitude)
 PLACES = {
@@ -130,21 +137,44 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("action", choices=["add", "remove"])
+        parser.add_argument("--dry-run", action="store_true", help="remove: show what would be deleted, and stop.")
+        parser.add_argument("--confirm", default="", help=f"remove: pass {CONFIRMATION!r} instead of typing it.")
 
-    @transaction.atomic
     def handle(self, *args, action, **options):
+        self.refuse_production()
         latest = AuditLog.objects.filter(action__in=(ADDED, REMOVED)).order_by("-pk").first()
         present = latest is not None and latest.action == ADDED
         if action == "add":
-            if not is_demo_mode():
-                raise CommandError("Sample data can only be added in demo mode (AUTH_MODE=demo and DEBUG=True).")
             if present:
                 raise CommandError("The sample data is already there. Run 'demo_data remove' first to start again.")
-            self.add()
-        elif not present:
+            with transaction.atomic():
+                self.add()
+            return
+        if not present:
             raise CommandError("There is no sample data to remove.")
-        else:
-            self.remove(latest.new_value)
+        self.describe(self.plan())
+        if options["dry_run"]:
+            self.stdout.write("Dry run: nothing was changed.")
+            return
+        self.ask(options["confirm"])
+        with transaction.atomic():
+            self.remove()
+
+    @staticmethod
+    def refuse_production():
+        """Three independent checks: the settings, the server address, and the mark inside the database."""
+        if not is_demo_mode():
+            raise CommandError("Sample data can only be added or removed in demo mode (AUTH_MODE=demo and DEBUG=True).")
+        if connection.vendor != "sqlite" and connection.settings_dict.get("HOST", "") not in LOCAL_HOSTS:
+            raise CommandError("This database is on another server. Sample data is only for a database on this computer.")
+        if AuditLog.objects.filter(action=PRODUCTION_MARK).exists():
+            raise CommandError("This database has been used in production. Sample data commands are blocked here.")
+
+    def ask(self, answer):
+        if not answer and sys.stdin.isatty():
+            answer = input(f"This cannot be undone. Make a backup first. Type '{CONFIRMATION}' to continue: ")
+        if answer.strip() != CONFIRMATION:
+            raise CommandError(f"Not confirmed, so nothing was removed. Type '{CONFIRMATION}' when asked, or pass --confirm \"{CONFIRMATION}\".")
 
     # Add
 
@@ -164,7 +194,7 @@ class Command(BaseCommand):
         for n, (name, contact, district, approved) in enumerate(COMPANIES, 1):
             # Companies have no sign-in page yet, so their accounts get no password.
             account = self.user(contact, "company", make_password(None), email=f"demo.company{n}@example.com", phone_number=f"+25078000020{n}", is_approved=approved)
-            companies.append(Company.objects.create(user=account, name=name, registration_number=f"DEMO-{1000 + n}", contact_person=contact,
+            companies.append(Company.objects.create(is_demo=True, user=account, name=name, registration_number=f"DEMO-{1000 + n}", contact_person=contact,
                                                     phone=account.phone_number, district=districts[district], approved=approved))
 
         orders = defaultdict(list)
@@ -172,7 +202,7 @@ class Command(BaseCommand):
             district, latitude, longitude = PLACES[sector]
             created = self.moment(days, 7, n)
             report = Report.objects.create(
-                submitted_by=citizens[n % len(citizens)], category=categories[category], district=districts[district], sector=sectors[district, sector],
+                is_demo=True, submitted_by=citizens[n % len(citizens)], category=categories[category], district=districts[district], sector=sectors[district, sector],
                 latitude=round(Decimal(str(latitude)) + Decimal(n % 5 - 2) / 2000, 6), longitude=round(Decimal(str(longitude)) + Decimal(n % 7 - 3) / 2000, 6),
                 severity=severity, description=text,
             )
@@ -185,7 +215,7 @@ class Command(BaseCommand):
                 if status == "rejected":
                     note = report.rejection_reason = REJECTIONS[days]
                 if order_status == "assigned":
-                    order = WorkOrder.objects.create(report=report, company=companies[company], assigned_by=person, progress_notes=PROGRESS_NOTES[stage])
+                    order = WorkOrder.objects.create(is_demo=True, report=report, company=companies[company], assigned_by=person, progress_notes=PROGRESS_NOTES[stage])
                     WorkOrder.objects.filter(pk=order.pk).update(assigned_at=updated)
                 elif order_status:
                     order.status = order_status
@@ -206,14 +236,13 @@ class Command(BaseCommand):
             approved = status == "approved"
             if Budget.objects.filter(district=districts[district], category=categories[category], fiscal_year=year).exists():
                 continue  # Keep a budget that somebody already entered.
-            budget = Budget.objects.create(district=districts[district], category=categories[category], fiscal_year=year, allocated_amount=millions * 1_000_000,
+            budget = Budget.objects.create(is_demo=True, district=districts[district], category=categories[category], fiscal_year=year, allocated_amount=millions * 1_000_000,
                                            status=status, approved_by=minister if approved else None, released_at=timezone.localdate() - timedelta(days=170) if approved else None)
             budgets.append(budget.pk)
             for order, amount in orders[district, category] if approved else []:
-                spent = Expenditure.objects.create(budget=budget, work_order=order, spent_amount=amount)
+                spent = Expenditure.objects.create(is_demo=True, budget=budget, work_order=order, spent_amount=amount)
                 Expenditure.objects.filter(pk=spent.pk).update(recorded_at=timezone.localdate(order.completed_at))
 
-        # This entry is also the list that 'remove' works from.
         AuditLog.objects.create(action=ADDED, entity_type="system", new_value={"users": self.users, "budgets": budgets})
         self.stdout.write(self.style.SUCCESS(
             f"Added {len(REPORTS)} reports, {len(companies)} companies, {WorkOrder.objects.filter(company__in=companies).count()} work orders, {len(budgets)} budgets and {len(self.users)} accounts."))
@@ -221,7 +250,7 @@ class Command(BaseCommand):
                           "  Minister: demo.minister@mininfra.gov.rw\n  Citizen:  0780000101")
 
     def user(self, name, role, password_hash, **fields):
-        person = User(full_name=name, role=role, password=password_hash, is_verified=True, password_changed_at=timezone.now(), **{"is_approved": True, **fields})
+        person = User(is_demo=True, full_name=name, role=role, password=password_hash, is_verified=True, password_changed_at=timezone.now(), **{"is_approved": True, **fields})
         person.save()
         self.users.append(person.pk)
         return person
@@ -237,37 +266,74 @@ class Command(BaseCommand):
         entry = ReportHistory.objects.create(report=report, actor=actor, from_status=old, to_status=new, note=note)
         ReportHistory.objects.filter(pk=entry.pk).update(created_at=when)
 
-    # Remove
+    # Remove. Only rows with is_demo=True are deleted. A sample row that a real row still needs is kept and retired.
 
-    def remove(self, added):
-        people = User.objects.filter(pk__in=added["users"])
-        reports = Report.objects.filter(submitted_by__in=people)
-        orders = WorkOrder.objects.filter(report__in=reports) | WorkOrder.objects.filter(company__user__in=people)
-        real_reports = list(Report.objects.filter(work_orders__in=orders).exclude(submitted_by__in=people).distinct())
-        order_ids, total = list(orders.values_list("pk", flat=True)), reports.count()
+    @staticmethod
+    def plan():
+        """For each table: the ids to delete, and the sample ids to keep because real records refer to them."""
+        def demo(model):
+            return model.objects.filter(is_demo=True)
 
-        Expenditure.objects.filter(work_order__in=order_ids).delete()
-        Expenditure.objects.filter(budget__in=added["budgets"]).delete()
-        Budget.objects.filter(pk__in=added["budgets"]).delete()
-        WorkOrder.objects.filter(pk__in=order_ids).delete()
-        reports.delete()
+        def ids(rows):
+            return set(rows.values_list("pk", flat=True))
 
-        # Real records that sample accounts touched during the demo stay, without those accounts.
-        for report in real_reports:
-            if report.status in (Report.Status.ASSIGNED, Report.Status.IN_PROGRESS):
-                ReportHistory.objects.create(report=report, from_status=report.status, to_status=Report.Status.UNDER_REVIEW, note="The sample company was removed.")
-                Report.objects.filter(pk=report.pk).update(status=Report.Status.UNDER_REVIEW)
-        Report.objects.filter(validated_by__in=people).update(validated_by=None)
-        Budget.objects.filter(approved_by__in=people).update(approved_by=None)
-        remaining = WorkOrder.objects.filter(assigned_by__in=people)
-        if remaining.exists():
-            admin = User.objects.filter(is_superuser=True).order_by("pk").first()
-            if admin is None:
-                raise CommandError("A work order was assigned by a sample account and there is no administrator to take it over. Nothing was removed.")
-            remaining.update(assigned_by=admin)
+        keep = {Expenditure: set()}
+        keep[WorkOrder] = ids(demo(WorkOrder).filter(expenditure__is_demo=False))
+        keep[Budget] = ids(demo(Budget).filter(expenditures__is_demo=False))
+        real_order = Q(work_orders__is_demo=False) | Q(work_orders__in=keep[WorkOrder])
+        keep[Report], keep[Company] = ids(demo(Report).filter(real_order)), ids(demo(Company).filter(real_order))
 
-        Company.objects.filter(user__in=people).delete()
-        accounts = people.count()
-        people.delete()
-        AuditLog.objects.create(action=REMOVED, entity_type="system")
-        self.stdout.write(self.style.SUCCESS(f"Removed {total} sample reports, {len(order_ids)} work orders, {len(added['budgets'])} budgets and {accounts} accounts."))
+        def staying(model):
+            return model.objects.filter(Q(is_demo=False) | Q(pk__in=keep[model]))
+
+        # Accounts stay when anything that stays names them, including the audit log.
+        reports, orders = staying(Report), staying(WorkOrder)
+        named = set(AuditLog.objects.values_list("actor", flat=True)) | set(staying(Company).values_list("user", flat=True))
+        named |= set(reports.values_list("submitted_by", flat=True)) | set(reports.values_list("validated_by", flat=True))
+        named |= set(orders.values_list("assigned_by", flat=True)) | set(staying(Budget).values_list("approved_by", flat=True))
+        named |= set(ReportHistory.objects.filter(report__in=reports).values_list("actor", flat=True))
+        keep[User] = ids(demo(User)) & named
+        return {model: (ids(demo(model)) - keep[model], keep[model]) for model in DELETE_ORDER}
+
+    def describe(self, plan):
+        name, database = connection.vendor, connection.settings_dict["NAME"]
+        self.stdout.write(f"Database: {database} ({name})")
+        for model, (delete, keep) in plan.items():
+            self.stdout.write(f"  {str(model._meta.verbose_name_plural).replace('companys', 'companies')}: delete {len(delete)} sample rows, keep {model.objects.filter(is_demo=False).count()} real rows"
+                              + (f", retire {len(keep)} sample rows that real records refer to" if keep else ""))
+
+    def remove(self):
+        plan = self.plan()
+        real = {model: set(model.objects.filter(is_demo=False).values_list("pk", flat=True)) for model in DELETE_ORDER}
+        self.release_real_reports()
+        for model, (delete, _) in plan.items():
+            model.objects.filter(pk__in=delete, is_demo=True).delete()
+        self.retire(plan)
+        # Last safety net: any missing real row cancels the whole removal.
+        for model, before in real.items():
+            if before != set(model.objects.filter(is_demo=False).values_list("pk", flat=True)):
+                raise CommandError(f"Stopped: real {model._meta.verbose_name_plural} would have been lost. Nothing was removed.")
+        counts = {model._meta.model_name: {"deleted": len(delete), "retired": len(keep)} for model, (delete, keep) in plan.items()}
+        AuditLog.objects.create(action=REMOVED, entity_type="system", new_value=counts)
+        self.stdout.write(self.style.SUCCESS("Removed the sample data: " + ", ".join(f"{n['deleted']} {name}" for name, n in counts.items()) + "."))
+
+    @staticmethod
+    def release_real_reports():
+        """A real report assigned to a sample company goes back to review, so that a real company can take it."""
+        orders = WorkOrder.objects.filter(is_demo=False, company__is_demo=True).exclude(status=WorkOrder.Status.CANCELLED)
+        for order in orders.exclude(report__status__in=Report.CLOSED_STATUSES).select_related("report"):
+            WorkOrder.objects.filter(pk=order.pk).update(status=WorkOrder.Status.CANCELLED)
+            ReportHistory.objects.create(report=order.report, from_status=order.report.status, to_status=Report.Status.UNDER_REVIEW, note="The sample company was removed.")
+            Report.objects.filter(pk=order.report_id).update(status=Report.Status.UNDER_REVIEW)
+
+    @staticmethod
+    def retire(plan):
+        """Nobody can use what is left, and its phone, email and number are free for the next 'add'."""
+        for person in User.objects.filter(pk__in=plan[User][1]):
+            person.is_active, person.is_approved, person.phone_number, person.email = False, False, None, f"removed-sample-{person.pk}@example.invalid"
+            person.set_unusable_password()
+            person.save()
+            end_access(person)
+        for company in Company.objects.filter(pk__in=plan[Company][1]):
+            company.approved, company.registration_number = False, f"REMOVED-{company.pk}"
+            company.save()

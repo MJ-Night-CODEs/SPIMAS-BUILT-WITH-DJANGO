@@ -1,0 +1,13 @@
+{% extends 'core/base.html' %}{% load static %}{% block title %}Your profile · SPIMAS{% endblock %}{% block content %}
+<div class="page-head"><h1>Your profile</h1></div>
+<section class="pane">
+  <p class="lead">These details are optional. Only you and the administrators can see them.</p>
+  <form class="form" data-api-profile>{% csrf_token %}
+    <p class="notice error" data-api-error role="alert" hidden></p>
+    <div class="field"><label for="bio">About you (optional)</label><textarea id="bio" name="bio" maxlength="500" rows="4"></textarea></div>
+    <div class="field"><label for="location">Where you live (optional)</label><input id="location" name="location" maxlength="100"></div>
+    <div class="field"><label for="birth_date">Birth date (optional)</label><input id="birth_date" name="birth_date" type="date"></div>
+    <div class="actions"><button class="btn" disabled>Save profile</button></div>
+  </form>
+</section>
+{% endblock %}{% block scripts %}<script defer src="{% static 'core/api.js' %}"></script>{% endblock %}

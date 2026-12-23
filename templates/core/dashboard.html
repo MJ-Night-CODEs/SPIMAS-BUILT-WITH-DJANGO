@@ -1,6 +1,6 @@
 {% extends 'core/base.html' %}{% block title %}Dashboard · SPIMAS{% endblock %}{% block content %}
 <div class="page-head">
-  <div><h1>Welcome, {{ user.full_name }}</h1><p class="lead">{{ user.get_role_display }}{% if user.district %} in {{ user.district.name }} district{% endif %}</p></div>
+  <div><h1>Welcome, {{ user.full_name }}</h1><p class="lead">{{ user.get_role_display }}{% if user.district %} in {{ user.district.name }} district{% endif %} · <a href="{% url 'profile' %}">Your profile</a></p></div>
   {% if user.role == 'citizen' %}<a href="{% url 'report_create' %}" class="btn only-wide">{% icon 'add_location_alt' %}Report an issue</a>{% endif %}
 </div>
 <div class="stats">

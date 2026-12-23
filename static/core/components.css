@@ -186,8 +186,6 @@ input.otp-input { text-align: center; font-size: 1.5rem; letter-spacing: .35em; 
 .snackbar.is-visible { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
 
 /* Phone verification */
-.demo-code { display: grid; gap: .25rem; margin-top: 1.5rem; padding: 1.25rem; border-radius: var(--shape-large); text-align: center; color: var(--on-warning-container); background: var(--warning-container); }
-.demo-code output { font-size: 2.25rem; line-height: 1.3; font-weight: 600; letter-spacing: .25em; padding-left: .25em; font-variant-numeric: tabular-nums; user-select: all; }
 .otp-countdown { margin-top: 1rem; text-align: center; font-size: .875rem; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
 .otp-countdown.is-expired { color: var(--error); }
 .qr { margin: 1rem auto; width: 208px; padding: 8px; border-radius: var(--shape-medium); background: #fff; }

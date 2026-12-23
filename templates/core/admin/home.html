@@ -30,6 +30,7 @@
       <a href="{% url 'admin_budgets' %}">{% icon 'payments' %}Budgets</a>
       <a href="{% url 'admin_categories' %}">{% icon 'category' %}Report categories</a>
       <a href="{% url 'admin_audit' %}">{% icon 'history' %}Audit log</a>
+      {% if dev_inbox %}<a href="{% url 'dev_sms_inbox' %}">{% icon 'construction' %}SMS inbox (development)</a>{% endif %}
       <a href="{% url 'staff_sessions' %}">{% icon 'devices' %}My sessions</a>
       <a href="{% url 'staff_password_change' %}">{% icon 'password' %}Change my password</a>
     </div></section>
